@@ -1134,16 +1134,25 @@ class ERDO_Usage {
      * engeller, yani güvenli taraftadır.
      */
     public static function name_appears_anywhere( $attachment_id ) {
-        global $wpdb;
         $file = get_attached_file( $attachment_id );
         if ( ! $file ) {
             return false;
         }
-        $stem = preg_replace( '/-scaled$/', '', pathinfo( $file, PATHINFO_FILENAME ) );
+        $stem = preg_replace( '/-scaled$/', '', ERDO_References::stem( $file ) );
         if ( strlen( $stem ) < 4 ) {
             return false;
         }
-        $like = '%' . $wpdb->esc_like( $stem ) . '%';
+        foreach ( ERDO_References::spellings( $stem ) as $name ) {
+            if ( self::text_appears_anywhere( $name ) ) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static function text_appears_anywhere( $text ) {
+        global $wpdb;
+        $like = '%' . $wpdb->esc_like( $text ) . '%';
         // phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
         $hit = $wpdb->get_var( $wpdb->prepare( "SELECT ID FROM {$wpdb->posts} WHERE post_type NOT IN ('attachment','revision') AND post_status <> 'auto-draft' AND ( post_content LIKE %s OR post_excerpt LIKE %s ) LIMIT 1", $like, $like ) )
             || $wpdb->get_var( $wpdb->prepare( "SELECT m.meta_id FROM {$wpdb->postmeta} m INNER JOIN {$wpdb->posts} p ON p.ID = m.post_id AND p.post_type NOT IN ('attachment','revision') WHERE m.meta_value LIKE %s LIMIT 1", $like ) )

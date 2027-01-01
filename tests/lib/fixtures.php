@@ -97,6 +97,23 @@ function et_animated_gif_bytes() {
     return $head . "\x21\xFF\x0BNETSCAPE2.0\x03\x01\x00\x00\x00" . $gce . $strip( $g1 ) . $gce . $strip( $g2 ) . "\x3B";
 }
 
+/** JPEG with a red top-left quarter on blue, camera data ("ERDOSECRETCAM") and an EXIF orientation. */
+function et_exif_jpeg( $path, $w, $h, $orientation ) {
+    $im = imagecreatetruecolor( $w, $h );
+    imagefilledrectangle( $im, 0, 0, $w, $h, imagecolorallocate( $im, 20, 40, 220 ) );
+    imagefilledrectangle( $im, 0, 0, intdiv( $w, 2 ) - 1, intdiv( $h, 2 ) - 1, imagecolorallocate( $im, 230, 20, 20 ) );
+    ob_start();
+    imagejpeg( $im, null, 92 );
+    $jpg  = ob_get_clean();
+    $make = "ERDOSECRETCAM\0";
+    $tiff = "II\x2A\0" . pack( 'V', 8 ) . pack( 'v', 2 )
+        . pack( 'vvVV', 0x010F, 2, strlen( $make ), 38 )
+        . pack( 'vvVvv', 0x0112, 3, 1, $orientation, 0 )
+        . pack( 'V', 0 ) . $make;
+    $app1 = "Exif\0\0" . $tiff;
+    file_put_contents( $path, substr( $jpg, 0, 2 ) . "\xFF\xE1" . pack( 'n', strlen( $app1 ) + 2 ) . $app1 . substr( $jpg, 2 ) ); // phpcs:ignore
+}
+
 function et_add_attachment( $file, $title, $alt = '', $parent = 0 ) {
     $mime = wp_check_filetype( $file )['type'];
     $id   = wp_insert_attachment( array(
@@ -382,7 +399,7 @@ function et_attachment_urls( $id ) {
     $base = trailingslashit( dirname( wp_get_attachment_url( $id ) ) );
     $urls = array();
     foreach ( et_attachment_files( $id ) as $f ) {
-        $urls[] = $base . rawurlencode( basename( $f ) );
+        $urls[] = $base . rawurlencode( wp_basename( $f ) );
     }
     return $urls;
 }

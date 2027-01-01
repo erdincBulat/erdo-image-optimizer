@@ -120,6 +120,23 @@ et_test( 'AVIF is converted before sending (Claude does not read AVIF)', functio
     et_assert( 'image/avif' !== $img['mime'], 'sent as AVIF' );
 } );
 
+et_test( 'an image without a usable size can be read outside wp-admin (REST, cron) and leaves no temp file', function () use ( $m ) {
+    if ( ! function_exists( 'exec' ) || '\\' === DIRECTORY_SEPARATOR ) {
+        et_skip( 'cannot start a second PHP process here' );
+    }
+    // A plain front-end request: wp-admin includes are not loaded, unlike in WP-CLI.
+    $php = '$_SERVER["HTTP_HOST"] = ' . var_export( wp_parse_url( home_url(), PHP_URL_HOST ), true ) . '; $_SERVER["REQUEST_URI"] = "/"; $_SERVER["SERVER_PROTOCOL"] = "HTTP/1.1"; $_SERVER["REQUEST_METHOD"] = "GET";'
+        . 'require ' . var_export( ABSPATH . 'wp-load.php', true ) . '; echo function_exists( "wp_tempnam" ) ? "LOADED " : "FRONT ";'
+        . '$n = count( glob( get_temp_dir() . "erdo-ai*" ) ); $r = ERDO_AI::image_payload( ' . $m['img']['anim'] . ' );'
+        . 'echo is_array( $r ) ? $r["mime"] : "ERR", " left=", count( glob( get_temp_dir() . "erdo-ai*" ) ) - $n;';
+    exec( escapeshellarg( PHP_BINARY ) . ' -r ' . escapeshellarg( $php ) . ' 2>&1', $o ); // phpcs:ignore
+    et_assert( false !== strpos( implode( ' ', $o ), 'FRONT image/jpeg left=0' ), implode( ' ', $o ) );
+} );
+
+et_test( 'preferred models: current ones first, none that has been shut down', function () {
+    et_eq( array(), array_values( array_intersect( ERDO_AI::MODEL_PREFERENCE, array( 'gpt-5-mini', 'gpt-4.1-mini', 'gemini-2.5-flash' ) ) ) );
+} );
+
 /* --- Review: accept / edit / dismiss --------------------------------- */
 et_test( 'accept alt: saved to the image and the suggestion leaves the queue', function () use ( $m ) {
     et_not_error( et_ai_accept( $m['img']['good'], array( 'alt' ) ) );

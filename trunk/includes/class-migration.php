@@ -20,7 +20,8 @@ if ( ! defined( 'ABSPATH' ) ) { exit; }
  */
 class ERDO_Migration {
 
-    const DB_VERSION     = 7;
+    const DB_VERSION     = 8;
+    const TASK_HOOK      = 'erdo_upgrade_task';
     const LEGACY_OPTION  = 'erdo_legacy_present';
     const LEGACY_MARKERS = array( '_erdo_savings_bytes', '_erdo_original_size', '_erdo_backup_path' );
 
@@ -83,7 +84,97 @@ class ERDO_Migration {
             ERDO_Usage::start_build();
         }
 
+        if ( $from < 8 ) {
+            ERDO_Auditor::clear_all_cache(); // alt metin ve dosya adı kuralları değişti
+            erdo_bump_library_version();
+            wp_clear_scheduled_hook( self::TASK_HOOK );
+            wp_schedule_single_event( time(), self::TASK_HOOK, array( 0 ) );
+        }
+
         update_option( 'erdo_db_version', self::DB_VERSION );
+    }
+
+    /**
+     * 3.0.1, arka planda: 3.0.0'ın bıraktığı iki hatayı düzeltir.
+     *  1. Yön bilgisi yok sayılarak yan yatık üretilmiş kopyalar silinir (otomatik dönüştürme açıksa yeniden üretilir).
+     *  2. "%d0%ba….jpg" diye kaydedilmiş dosyalar (sitede 404) okunur adlarına kavuşur, bağlantılar güncellenir.
+     */
+    public static function upgrade_task( $after = 0 ) {
+        $until = microtime( true ) + 20;
+
+        do {
+            $ids = ERDO_Converter::sideways_ids();
+            foreach ( $ids as $id ) {
+                ERDO_Converter::revert( $id );
+                if ( get_option( 'erdo_auto_webp' ) ) {
+                    ERDO_Converter::convert( $id );
+                }
+            }
+        } while ( $ids && microtime( true ) < $until );
+
+        $after = (int) $after;
+        $names = self::encoded_names( $after );
+        $batch = ERDO_Renamer::new_batch_id();
+        foreach ( $names as $id ) {
+            if ( microtime( true ) >= $until ) {
+                break;
+            }
+            $after = $id;
+            self::repair_name( $id, $batch );
+            array_shift( $names );
+        }
+
+        if ( $ids || $names ) {
+            wp_schedule_single_event( time() + 30, self::TASK_HOOK, array( $after ) );
+        }
+    }
+
+    /**
+     * Imagick, yazdığı addaki "%d0"u sıra numarası sanır: böyle adlarda alt boyutlar diskte
+     * hiç oluşmamıştır. Yeniden adlandırdıktan sonra eksikler üretilir, içerikteki
+     * boyutlu bağlantılar da yeni ada çevrilir.
+     */
+    private static function repair_name( $id, $batch ) {
+        $r = ERDO_Renamer::apply_items( array( $id => null ), $batch )[ $id ] ?? null;
+        if ( ! is_array( $r ) ) {
+            return;
+        }
+        $file = get_attached_file( $id );
+        $dir  = dirname( $file );
+        $lost = array_filter( (array) ( wp_get_attachment_metadata( $id )['sizes'] ?? array() ), function ( $s ) use ( $dir ) {
+            return empty( $s['file'] ) || ! file_exists( $dir . '/' . $s['file'] );
+        } );
+        if ( ! $lost ) {
+            return;
+        }
+        ERDO_Auditor::regenerate( $id, $file );
+        if ( get_option( 'erdo_auto_webp' ) && ! ERDO_Converter::is_optimized( $id ) ) {
+            ERDO_Converter::convert( $id );
+        }
+
+        $rel = trailingslashit( dirname( _wp_relative_upload_path( $file ) ) );
+        $rel = './' === $rel ? '' : $rel;
+        ERDO_References::replace( function ( $path ) use ( $rel, $r ) {
+            foreach ( array( $path, rawurldecode( $path ) ) as $p ) {
+                if ( 0 === stripos( $p, $rel . $r['old_stem'] ) ) {
+                    $new = $rel . $r['new_stem'] . substr( $p, strlen( $rel . $r['old_stem'] ) );
+                    return file_exists( ERDO_References::rel_to_path( $new ) ) ? $new : null;
+                }
+            }
+            return null;
+        }, $r['old_stem'] );
+    }
+
+    /** Adında yüzde kodu olan görseller (2.x onarımı bekleyenler hariç). */
+    private static function encoded_names( $after ) {
+        global $wpdb;
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+        $ids = array_map( 'intval', $wpdb->get_col( $wpdb->prepare(
+            "SELECT DISTINCT post_id FROM {$wpdb->postmeta} WHERE meta_key = '_wp_attached_file' AND meta_value REGEXP %s AND post_id > %d ORDER BY post_id",
+            '%[0-9a-f][0-9a-f]%[0-9a-f][0-9a-f]',
+            $after
+        ) ) );
+        return $ids ? array_values( array_diff( $ids, self::find_legacy() ) ) : array();
     }
 
     /** Onarım bekleyen görsel sayısını yeniden hesaplar ve kurtarma filtresinin bayrağını günceller. */
@@ -126,9 +217,9 @@ class ERDO_Migration {
         $has    = $backup && file_exists( $backup ) && ERDO_References::in_uploads( $backup );
         return array(
             'id'       => $attachment_id,
-            'file'     => basename( (string) get_attached_file( $attachment_id ) ),
+            'file'     => wp_basename( (string) get_attached_file( $attachment_id ) ),
             'mode'     => $has ? 'restore' : 'repoint',
-            'backup'   => $has ? basename( $backup ) : '',
+            'backup'   => $has ? wp_basename( $backup ) : '',
             'refs'     => self::count_references( $attachment_id ),
         );
     }
@@ -197,10 +288,10 @@ class ERDO_Migration {
         if ( ! $backup || ! file_exists( $backup ) || ! ERDO_References::in_uploads( $backup ) || ! ERDO_References::in_uploads( $current ) ) {
             return new WP_Error( 'backup_outside', __( 'The backup file is missing or outside the uploads folder.', 'erdo-image-optimizer' ) );
         }
-        $target  = trailingslashit( dirname( $current ) ) . basename( $backup );
+        $target  = trailingslashit( dirname( $current ) ) . wp_basename( $backup );
 
         if ( file_exists( $target ) && filesize( $target ) !== filesize( $backup ) ) {
-            $target = trailingslashit( dirname( $current ) ) . wp_unique_filename( dirname( $current ), basename( $backup ) );
+            $target = trailingslashit( dirname( $current ) ) . wp_unique_filename( dirname( $current ), wp_basename( $backup ) );
         }
         if ( ! file_exists( $target ) && ! copy( $backup, $target ) ) {
             return new WP_Error( 'copy_failed', __( 'Could not copy the backup back into place.', 'erdo-image-optimizer' ) );
@@ -239,7 +330,7 @@ class ERDO_Migration {
             return new WP_Error( 'not_found', __( 'Converted file is missing.', 'erdo-image-optimizer' ) );
         }
 
-        $stem    = pathinfo( $file, PATHINFO_FILENAME );
+        $stem    = ERDO_References::stem( $file );
         $new_ext = strtolower( pathinfo( $file, PATHINFO_EXTENSION ) );
         $rel_dir = trailingslashit( dirname( _wp_relative_upload_path( $file ) ) );
         $rel_dir = './' === $rel_dir ? '' : $rel_dir;
@@ -262,7 +353,7 @@ class ERDO_Migration {
         if ( ! $file ) {
             return 0;
         }
-        $stem   = pathinfo( $file, PATHINFO_FILENAME );
+        $stem   = ERDO_References::stem( $file );
         $counts = ERDO_References::replace( function ( $rel ) use ( $stem ) {
             return preg_match( '#/' . preg_quote( $stem, '#' ) . '(-\d+x\d+)?\.(?:jpe?g|png|gif)$#i', '/' . $rel ) ? $rel . '#' : null;
         }, $stem, true );

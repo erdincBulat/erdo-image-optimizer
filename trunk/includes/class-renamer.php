@@ -38,11 +38,32 @@ class ERDO_Renamer {
     /** Kullanıcı girdisinden güvenli dosya adı kökü: küçük harf, tire, aksansız, uzantısız. */
     public static function sanitize_stem( $name ) {
         $name = preg_replace( '/\.(jpe?g|jpe|png|gif|webp|avif)$/i', '', trim( wp_basename( (string) $name ) ) );
-        $name = sanitize_title( remove_accents( $name ) );
-        $name = preg_replace( '/%[0-9a-f]{2}/i', '', $name ); // Latin dışı karakterlerin URL kodları
-        $name = preg_replace( '/[^a-z0-9-]+/', '-', str_replace( '_', '-', $name ) );
-        $name = trim( preg_replace( '/-+/', '-', $name ), '-' );
-        return trim( substr( $name, 0, self::MAX_STEM ), '-' );
+        return self::shorten( self::clean_name( $name ), self::MAX_STEM );
+    }
+
+    /**
+     * Harf ve rakam dışındaki her şeyi tireye çevirir. Latin dışı harfler korunur:
+     * sanitize_title() onları "%d0%ba" diye kodlar, diskteki böyle bir ada URL'den
+     * ulaşılamaz (sunucu kodu çözüp "к" adlı dosyayı arar).
+     */
+    public static function clean_name( $name ) {
+        $name = sanitize_title( remove_accents( ERDO_SEO::decode( (string) $name ) ) );
+        $name = preg_replace( '/%[0-9a-f]{2}/i', '', ERDO_SEO::decode( $name ) );
+        if ( class_exists( 'Normalizer' ) && preg_match( '/[^\x00-\x7F]/', $name ) ) {
+            $name = Normalizer::normalize( $name ) ?: $name;
+        }
+        return trim( preg_replace( '/[^\p{L}\p{M}\p{N}]+/u', '-', $name ), '-' );
+    }
+
+    /** En fazla $max bayt; çok baytlı harf ortadan bölünmez. */
+    private static function shorten( $name, $max ) {
+        if ( strlen( $name ) > $max ) {
+            $name = substr( $name, 0, $max );
+            while ( '' !== $name && ! preg_match( '//u', $name ) ) {
+                $name = substr( $name, 0, -1 );
+            }
+        }
+        return trim( $name, '-' );
     }
 
     /**
@@ -63,7 +84,7 @@ class ERDO_Renamer {
             (string) (int) $n,
             $parent ? $parent->post_title : '',
             $post ? $post->post_title : '',
-            ERDO_SEO::clean_stem( pathinfo( $file, PATHINFO_FILENAME ) ),
+            ERDO_SEO::clean_stem( ERDO_References::stem( $file ) ),
             (string) get_post_meta( $id, '_wp_attachment_image_alt', true ),
         ), (string) $pattern );
         return self::sanitize_stem( $out );
@@ -156,7 +177,7 @@ class ERDO_Renamer {
         }
         if ( null !== $new_name && ! empty( $opts['append_original'] ) ) {
             $orig = self::sanitize_stem( $root );
-            $stem = substr( $stem . '-' . $orig, 0, self::MAX_STEM );
+            $stem = self::shorten( $stem . '-' . $orig, self::MAX_STEM );
         }
         if ( $stem === $root && strtolower( $old_ext ) === $old_ext ) {
             return new WP_Error( 'clean', __( 'Filename already clean.', 'erdo-image-optimizer' ) );
@@ -172,7 +193,7 @@ class ERDO_Renamer {
             if ( ! self::collides( $map, $own, $reserved ) ) {
                 break;
             }
-            $candidate = substr( $stem, 0, self::MAX_STEM - 4 ) . '-' . $i;
+            $candidate = self::shorten( $stem, self::MAX_STEM - 4 ) . '-' . $i;
             $map       = null;
         }
         if ( ! $map ) {
@@ -194,7 +215,7 @@ class ERDO_Renamer {
 
     /** "foto-scaled.jpg" → "foto"; düzenleme soneki (-e123…) kökün parçası sayılır. */
     private static function root_stem( $file ) {
-        return preg_replace( '/-(scaled|rotated)$/i', '', pathinfo( $file, PATHINFO_FILENAME ) );
+        return preg_replace( '/-(scaled|rotated)$/i', '', ERDO_References::stem( $file ) );
     }
 
     /** Görsele ait diskteki tüm dosyalar: ana, alt boyutlar, orijinal, düzenleme yedekleri, kardeşler. */
@@ -353,7 +374,7 @@ class ERDO_Renamer {
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
         $wpdb->update( $wpdb->posts, array( 'guid' => $new_url ), array( 'ID' => $id ) );
         $post = get_post( $id );
-        if ( $post && in_array( $post->post_title, array( $plan['old_stem'], pathinfo( $plan['main_old'], PATHINFO_FILENAME ) ), true ) ) {
+        if ( $post && in_array( $post->post_title, array( $plan['old_stem'], ERDO_References::stem( $plan['main_old'] ) ), true ) ) {
             wp_update_post( array( 'ID' => $id, 'post_title' => $plan['new_stem'] ) );
         }
         clean_post_cache( $id );
@@ -365,8 +386,13 @@ class ERDO_Renamer {
         }
         $lower = array_change_key_case( $rel_map, CASE_LOWER );
         $refs  = ERDO_References::replace( function ( $rel ) use ( $rel_map, $lower ) {
-            $rel = rawurldecode( $rel );
-            return $rel_map[ $rel ] ?? ( $lower[ strtolower( $rel ) ] ?? null );
+            // Önce yazıldığı gibi: 3.0.0'ın "%d0%ba.jpg" adlı dosyalarında yüzde kodları adın kendisidir.
+            foreach ( array( $rel, rawurldecode( $rel ) ) as $r ) {
+                if ( isset( $rel_map[ $r ] ) || isset( $lower[ strtolower( $r ) ] ) ) {
+                    return $rel_map[ $r ] ?? $lower[ strtolower( $r ) ];
+                }
+            }
+            return null;
         }, $plan['old_stem'] );
 
         // 4. 301 haritası ve geri alma günlüğü

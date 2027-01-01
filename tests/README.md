@@ -33,7 +33,7 @@ The summary groups failures by phase, so progress shows up as those groups shrin
 | `lib/fixtures.php` | Fixture library: images referenced from content, featured image, theme mods, site icon, widgets, Elementor JSON, ACF, Woo gallery, serialized meta, draft, trash and `[gallery]`. The expected usage of each image is listed in `et_expected_usage()`. Also contains `et_simulate_legacy_conversion()`, which reproduces the damage done by 2.x. |
 | `lib/adapter.php` | The **only** place that calls plugin internals. When 3.0 changes the API, update this file, not the suites. |
 | `lib/http.php` | Real HTTP checks: broken image URLs, invalid `<source src>`, lazy-loaded LCP images. |
-| `suites/` | `00-env`, `10-usage`, `20-convert`, `30-rename`, `40-delivery`, `50-seo`, `60-upload`, `70-security`, `80-uninstall` (Docker only: it wipes plugin data), `90-perf`; also `12-usage-sources`, `35-shared-files`. |
+| `suites/` | `00-env`, `10-usage`, `20-convert`, `30-rename`, `40-delivery`, `50-seo`, `60-upload`, `70-security`, `80-uninstall` (Docker only: it wipes plugin data), `90-perf`; also `12-usage-sources`, `22-encoder` (quality, EXIF, animation, with GD and Imagick), `32-unicode-names`, `35-shared-files`, `62-background` (deferred uploads, queue crash recovery). |
 
 ## Docker matrix (Faz 9)
 

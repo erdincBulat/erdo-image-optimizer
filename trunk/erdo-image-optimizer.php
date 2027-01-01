@@ -2,7 +2,7 @@
 /**
  * Plugin Name:       Erdo Image Optimizer
  * Description:       Image SEO audit, safe renaming, AI alt text (your own key), unused-image cleanup and non-destructive WebP/AVIF.
- * Version:           3.0.0
+ * Version:           3.0.1
  * Requires at least: 6.5
  * Requires PHP:      7.4
  * Author:            Erdinc Bulat
@@ -15,10 +15,11 @@ if ( ! defined( 'ABSPATH' ) ) { exit; }
 
 define( 'ERDO_PATH',    plugin_dir_path( __FILE__ ) );
 define( 'ERDO_URL',     plugin_dir_url( __FILE__ ) );
-define( 'ERDO_VERSION', '3.0.0' );
+define( 'ERDO_VERSION', '3.0.1' );
 
 require_once ERDO_PATH . 'includes/class-activity.php';
 require_once ERDO_PATH . 'includes/class-auditor.php';
+require_once ERDO_PATH . 'includes/class-metadata.php';
 require_once ERDO_PATH . 'includes/class-encoder.php';
 require_once ERDO_PATH . 'includes/class-converter.php';
 require_once ERDO_PATH . 'includes/class-references.php';
@@ -80,6 +81,8 @@ function erdo_deactivate( $network_wide = false ) {
         wp_clear_scheduled_hook( ERDO_Usage::CRON_HOOK );
         wp_clear_scheduled_hook( ERDO_Quarantine::PURGE_HOOK );
         wp_unschedule_hook( ERDO_AI::CRON_HOOK );
+        wp_unschedule_hook( ERDO_Converter::UPLOAD_HOOK );
+        wp_unschedule_hook( ERDO_Migration::TASK_HOOK );
     };
     if ( ! is_multisite() || ! $network_wide ) {
         $clean();
@@ -97,7 +100,8 @@ register_deactivation_hook( __FILE__, 'erdo_deactivate' );
    CRON HOOK
 ------------------------------------------------------------------ */
 
-add_action( ERDO_Queue::HOOK, array( 'ERDO_Queue', 'process_batch' ) );
+add_action( ERDO_Queue::HOOK, array( 'ERDO_Queue', 'process_batch' ), 10, 1 );
+add_action( ERDO_Migration::TASK_HOOK, array( 'ERDO_Migration', 'upgrade_task' ) );
 
 /* ------------------------------------------------------------------
    AUDIT CACHE YENİLE (attachment değişince)
@@ -157,11 +161,11 @@ function erdo_auto_sanitize_filename( $filename ) {
     if ( ! get_option( 'erdo_auto_sanitize' ) ) {
         return $filename;
     }
-    $info = pathinfo( $filename );
-    $ext  = empty( $info['extension'] ) ? '' : '.' . $info['extension'];
-    $name = sanitize_title( basename( $filename, $ext ) );
-    $name = str_replace( '_', '-', $name );
-    return $name . $ext;
+    $dot  = strrpos( $filename, '.' );
+    $ext  = false === $dot ? '' : substr( $filename, $dot );
+    $name = ERDO_Renamer::clean_name( false === $dot ? $filename : substr( $filename, 0, $dot ) );
+    // Harf ve rakam içermeyen adda ("😀.jpg") geriye bir şey kalmaz: WordPress'in adı kullanılır.
+    return '' === $name ? $filename : $name . $ext;
 }
 add_filter( 'sanitize_file_name', 'erdo_auto_sanitize_filename', 10 );
 

@@ -520,7 +520,7 @@ msgid "The AI answer had no alt text. Please try again."
 msgstr "AI yanıtında alt metin yoktu. Lütfen tekrar deneyin."
 
 #: includes/class-ai.php:282
-#: includes/class-renamer.php:134
+#: includes/class-renamer.php:155
 msgid "File not found."
 msgstr "Dosya bulunamadı."
 
@@ -528,7 +528,7 @@ msgstr "Dosya bulunamadı."
 msgid "This image format cannot be read on this server."
 msgstr "Bu görsel formatı bu sunucuda okunamıyor."
 
-#: includes/class-ai.php:415
+#: includes/class-ai.php:418
 msgid "There is no suggestion for this image."
 msgstr "Bu görsel için öneri yok."
 
@@ -572,75 +572,75 @@ msgstr "Kullanım"
 msgid "Shown in the media library and as a tooltip. Not used for ranking, so it does not affect the score."
 msgstr "Medya kütüphanesinde ve ipucu olarak görünür. Sıralamada kullanılmadığı için puanı etkilemez."
 
-#: includes/class-auditor.php:580
+#: includes/class-auditor.php:583
 msgid "There is no original to restore."
 msgstr "Geri yüklenecek orijinal yok."
 
-#: includes/class-auditor.php:583
+#: includes/class-auditor.php:586
 msgid "Could not restore the original file."
 msgstr "Orijinal dosya geri yüklenemedi."
 
-#: includes/class-converter.php:149
+#: includes/class-converter.php:198
 msgid "This server cannot encode WebP or AVIF."
 msgstr "Bu sunucu WebP ya da AVIF kodlayamıyor."
 
-#: includes/class-converter.php:154
+#: includes/class-converter.php:203
 msgid "Image file not found."
 msgstr "Görsel dosyası bulunamadı."
 
-#: includes/class-encoder.php:140
+#: includes/class-encoder.php:152
 msgid "Source image could not be read."
 msgstr "Kaynak görsel okunamadı."
 
 #. translators: %s: image format (WEBP or AVIF)
-#: includes/class-encoder.php:147
+#: includes/class-encoder.php:161
 #, php-format
 msgid "Animated GIF skipped: this server cannot write animated %s."
 msgstr "Hareketli GIF atlandı: bu sunucu hareketli %s yazamıyor."
 
-#: includes/class-encoder.php:165
+#: includes/class-encoder.php:182
 msgid "Encoder produced no output."
 msgstr "Kodlayıcı çıktı üretmedi."
 
 #. translators: %s: image format
-#: includes/class-encoder.php:172
+#: includes/class-encoder.php:189
 #, php-format
 msgid "Encoder output is not valid %s."
 msgstr "Kodlayıcı çıktısı geçerli bir %s değil."
 
 #. translators: %s: file name
-#: includes/class-encoder.php:178
+#: includes/class-encoder.php:195
 #, php-format
 msgid "Could not write %s"
 msgstr "%s yazılamadı"
 
 #. translators: %s: MIME type
-#: includes/class-encoder.php:215
+#: includes/class-encoder.php:232
 #, php-format
 msgid "Unsupported source type %s"
 msgstr "Desteklenmeyen kaynak türü: %s"
 
-#: includes/class-encoder.php:219
+#: includes/class-encoder.php:236
 msgid "Source image could not be decoded."
 msgstr "Kaynak görsel çözümlenemedi."
 
-#: includes/class-encoder.php:234
+#: includes/class-encoder.php:252
 msgid "GD could not encode the image."
 msgstr "GD görseli kodlayamadı."
 
-#: includes/class-encoder.php:268
+#: includes/class-encoder.php:324
 msgid "Imagick could not encode the image."
 msgstr "Imagick görseli kodlayamadı."
 
-#: includes/class-migration.php:198
+#: includes/class-migration.php:286
 msgid "The backup file is missing or outside the uploads folder."
 msgstr "Yedek dosya eksik ya da uploads klasörünün dışında."
 
-#: includes/class-migration.php:206
+#: includes/class-migration.php:294
 msgid "Could not copy the backup back into place."
 msgstr "Yedek yerine kopyalanamadı."
 
-#: includes/class-migration.php:239
+#: includes/class-migration.php:327
 msgid "Converted file is missing."
 msgstr "Dönüştürülmüş dosya eksik."
 
@@ -694,92 +694,92 @@ msgstr "Geri yüklenemedi: %s"
 msgid "Delete failed."
 msgstr "Silme başarısız."
 
-#: includes/class-renamer.php:127
+#: includes/class-renamer.php:148
 msgid "Attachment not found."
 msgstr "Ek bulunamadı."
 
-#: includes/class-renamer.php:130
+#: includes/class-renamer.php:151
 msgid "Restore the image from quarantine before renaming it."
 msgstr "Yeniden adlandırmadan önce görseli karantinadan geri yükleyin."
 
-#: includes/class-renamer.php:137
+#: includes/class-renamer.php:158
 msgid "Only files inside the uploads folder can be renamed."
 msgstr "Yalnızca uploads klasöründeki dosyalar yeniden adlandırılabilir."
 
-#: includes/class-renamer.php:155
+#: includes/class-renamer.php:176
 msgid "The new filename is empty after removing unsupported characters."
 msgstr "Desteklenmeyen karakterler çıkarılınca yeni dosya adı boş kalıyor."
 
-#: includes/class-renamer.php:162
+#: includes/class-renamer.php:183
 msgid "Filename already clean."
 msgstr "Dosya adı zaten temiz."
 
-#: includes/class-renamer.php:179
+#: includes/class-renamer.php:200
 msgid "Could not find a free filename."
 msgstr "Boş bir dosya adı bulunamadı."
 
-#: includes/class-renamer.php:289
+#: includes/class-renamer.php:310
 msgid "Could not rename the file on disk."
 msgstr "Dosya diskte yeniden adlandırılamadı."
 
-#: includes/class-renamer.php:513
-#: includes/class-renamer.php:531
+#: includes/class-renamer.php:539
+#: includes/class-renamer.php:557
 msgid "Nothing to undo."
 msgstr "Geri alınacak bir şey yok."
 
-#: includes/class-seo.php:93
+#: includes/class-seo.php:147
 msgid "This is a camera-style or generic name (IMG_1234, Screenshot, WhatsApp Image…). Rename it to describe what the image shows."
 msgstr "Bu, kamera tarzı ya da genel bir ad (IMG_1234, Screenshot, WhatsApp Image…). Görselin ne gösterdiğini anlatacak şekilde yeniden adlandırın."
 
-#: includes/class-seo.php:96
+#: includes/class-seo.php:150
 msgid "Filename contains underscores or spaces. Use hyphens between words."
 msgstr "Dosya adında alt çizgi ya da boşluk var. Kelimeler arasında tire kullanın."
 
-#: includes/class-seo.php:99
+#: includes/class-seo.php:153
 msgid "Filename is very long. A few descriptive words are enough."
 msgstr "Dosya adı çok uzun. Birkaç açıklayıcı kelime yeterli."
 
-#: includes/class-seo.php:101
+#: includes/class-seo.php:155
 msgid "Descriptive, hyphenated filename."
 msgstr "Açıklayıcı, tireli dosya adı."
 
-#: includes/class-seo.php:115
+#: includes/class-seo.php:169
 msgid "Marked as decorative: an empty alt is correct, screen readers skip it."
 msgstr "Dekoratif olarak işaretli: boş alt metin doğru, ekran okuyucular atlar."
 
-#: includes/class-seo.php:117
+#: includes/class-seo.php:171
 msgid "Alt text is missing. Describe the image for search engines and screen readers, or mark it as decorative."
 msgstr "Alt metin eksik. Görseli arama motorları ve ekran okuyucular için tarif edin ya da dekoratif olarak işaretleyin."
 
-#: includes/class-seo.php:123
+#: includes/class-seo.php:178
 msgid "Alt text just repeats a camera-style filename. Describe what the image shows."
 msgstr "Alt metin yalnızca kamera tarzı bir dosya adını tekrarlıyor. Görselin ne gösterdiğini anlatın."
 
-#: includes/class-seo.php:126
+#: includes/class-seo.php:181
 msgid "Alt text looks like a filename. Write it as a short sentence."
 msgstr "Alt metin dosya adına benziyor. Kısa bir cümle olarak yazın."
 
-#: includes/class-seo.php:131
+#: includes/class-seo.php:186
 msgid "Skip phrases like \"image of\" or \"picture of\": screen readers already announce it is an image."
 msgstr "\"Görseli\", \"resmi\" gibi ifadeleri kullanmayın: ekran okuyucular bunun bir görsel olduğunu zaten söyler."
 
-#: includes/class-seo.php:134
+#: includes/class-seo.php:189
 msgid "Alt text looks like a keyword list. Google treats this as spam; describe the image in one natural sentence."
 msgstr "Alt metin bir anahtar kelime listesine benziyor. Google bunu spam sayar; görseli doğal bir cümleyle tarif edin."
 
-#: includes/class-seo.php:137
+#: includes/class-seo.php:192
 msgid "Alt text is very long. Keep it under about 125 characters; put longer descriptions in the caption."
 msgstr "Alt metin çok uzun. Yaklaşık 125 karakterin altında tutun; uzun açıklamaları altyazıya yazın."
 
-#: includes/class-seo.php:140
+#: includes/class-seo.php:195
 msgid "Alt text only repeats the filename. A short description of what is shown works better."
 msgstr "Alt metin yalnızca dosya adını tekrarlıyor. Görünenin kısa bir tarifi daha iyi sonuç verir."
 
-#: includes/class-seo.php:143
+#: includes/class-seo.php:198
 msgid "Alt text is a single word. Fine for logos and icons; photos usually need a short description."
 msgstr "Alt metin tek kelime. Logo ve simgeler için yeterli; fotoğraflar genellikle kısa bir tarif ister."
 
-#: includes/class-seo.php:145
+#: includes/class-seo.php:200
 msgid "Descriptive alt text."
 msgstr "Açıklayıcı alt metin."
 
@@ -2316,10 +2316,6 @@ msgstr "Piksel piksel aynı kopyalar. Genellikle daha büyüktür; orijinalden b
 msgid "Convert new uploads"
 msgstr "Yeni yüklemeleri dönüştür"
 
-#: includes/views/settings.php:100
-msgid "Create the copies automatically right after an image is uploaded."
-msgstr "Bir görsel yüklenir yüklenmez kopyaları otomatik oluşturur."
-
 #: includes/views/settings.php:106
 msgid "Serve WebP/AVIF to browsers"
 msgstr "Tarayıcılara WebP/AVIF sun"
@@ -2379,10 +2375,6 @@ msgstr "Görsel yüklenirken boşlukları, alt çizgileri ve özel karakterleri 
 #: includes/views/settings.php:153
 msgid "Remove camera data (EXIF)"
 msgstr "Kamera verisini (EXIF) kaldır"
-
-#: includes/views/settings.php:153
-msgid "Strip camera details and GPS location from new uploads. This rewrites the uploaded original once."
-msgstr "Yeni yüklemelerden kamera bilgilerini ve GPS konumunu siler. Bu, yüklenen orijinali bir kez yeniden yazar."
 
 #: includes/views/settings.php:157
 msgid "Maximum image size"
@@ -2547,3 +2539,11 @@ msgstr "özet"
 #: includes/class-usage.php:1111
 msgid "User profile"
 msgstr "Kullanıcı profili"
+
+#: includes/views/settings.php:100
+msgid "Create the copies automatically in the background after an image is uploaded."
+msgstr "Görsel yüklendikten sonra kopyaları arka planda kendiliğinden oluşturur."
+
+#: includes/views/settings.php:153
+msgid "Strip camera details and GPS location from new uploads, including every size and the full-size original. Image quality does not change."
+msgstr "Yeni yüklemelerdeki kamera bilgisini ve GPS konumunu, tüm boyutlar ve tam boyutlu orijinal dahil, siler. Görsel kalitesi değişmez."

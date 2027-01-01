@@ -40,6 +40,7 @@ $erdo_options = array(
     'erdo_quality',
     'erdo_quarantine_days',
     'erdo_queue_action',
+    'erdo_queue_current',
     'erdo_queue_done',
     'erdo_queue_errors',
     'erdo_queue_ids',
@@ -148,6 +149,8 @@ $erdo_clean_site = function () use ( $erdo_options ) {
     wp_clear_scheduled_hook( 'erdo_usage_build' );
     wp_clear_scheduled_hook( 'erdo_quarantine_purge' );
     wp_unschedule_hook( 'erdo_ai_suggest' );
+    wp_unschedule_hook( 'erdo_convert_upload' );
+    wp_unschedule_hook( 'erdo_upgrade_task' );
     delete_transient( 'erdo_ai_status' );
 
     // Üretilen kardeş dosyalar ("foto.jpg.webp" vb.). 2.x'ten kalan eski
@@ -163,7 +166,7 @@ $erdo_clean_site = function () use ( $erdo_options ) {
             }
             foreach ( $erdo_record['formats'] as $erdo_fmt => $erdo_list ) {
                 foreach ( array_keys( (array) $erdo_list ) as $erdo_base ) {
-                    $erdo_path = dirname( $erdo_file ) . '/' . basename( $erdo_base ) . '.' . sanitize_key( $erdo_fmt );
+                    $erdo_path = dirname( $erdo_file ) . '/' . wp_basename( $erdo_base ) . '.' . sanitize_key( $erdo_fmt );
                     if ( file_exists( $erdo_path ) && $erdo_in_uploads( $erdo_path ) ) {
                         wp_delete_file( $erdo_path );
                     }

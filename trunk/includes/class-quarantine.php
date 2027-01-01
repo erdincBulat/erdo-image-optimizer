@@ -89,13 +89,13 @@ class ERDO_Quarantine {
 
         $moved = array();
         foreach ( self::files_of( $attachment_id ) as $src ) {
-            $dest = $dest_dir . basename( $src );
+            $dest = $dest_dir . wp_basename( $src );
             if ( ! @rename( $src, $dest ) ) { // phpcs:ignore WordPress.WP.AlternativeFunctions, WordPress.PHP.NoSilencedErrors
                 foreach ( $moved as $orig => $q ) { // geri al
                     @rename( $q, $orig ); // phpcs:ignore WordPress.WP.AlternativeFunctions, WordPress.PHP.NoSilencedErrors
                 }
                 /* translators: %s: file name */
-                return new WP_Error( 'move_failed', sprintf( __( 'Could not move %s.', 'erdo-image-optimizer' ), basename( $src ) ) );
+                return new WP_Error( 'move_failed', sprintf( __( 'Could not move %s.', 'erdo-image-optimizer' ), wp_basename( $src ) ) );
             }
             $moved[ wp_normalize_path( $src ) ] = $dest;
         }
@@ -127,14 +127,14 @@ class ERDO_Quarantine {
         foreach ( (array) $data['files'] as $orig => $q ) {
             $q = self::locate( $q, $attachment_id );
             if ( ! self::in_quarantine( $q ) || ! ERDO_References::in_uploads( $orig ) ) {
-                $failed[] = basename( $orig );
+                $failed[] = wp_basename( $orig );
                 continue;
             }
             if ( file_exists( $q ) ) {
                 $dirs[] = dirname( $q );
                 wp_mkdir_p( dirname( $orig ) );
                 if ( ! @rename( $q, $orig ) ) { // phpcs:ignore WordPress.WP.AlternativeFunctions, WordPress.PHP.NoSilencedErrors
-                    $failed[] = basename( $orig );
+                    $failed[] = wp_basename( $orig );
                 }
             }
         }

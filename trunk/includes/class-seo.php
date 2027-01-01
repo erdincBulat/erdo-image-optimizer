@@ -48,11 +48,29 @@ class ERDO_SEO {
      * "IMG_1234-scaled" → "img-1234", "photo-e1712345678901-300x200" → "photo".
      */
     public static function clean_stem( $stem ) {
-        $stem = preg_replace( '/-\d+x\d+$/', '', (string) $stem );
+        $stem = self::decode( (string) $stem );
+        $stem = preg_replace( '/-\d+x\d+$/', '', $stem );
         $stem = preg_replace( '/-e\d{13}$/', '', $stem );
         $stem = preg_replace( '/-(scaled|rotated)$/i', '', $stem );
-        $stem = strtolower( str_replace( array( '_', ' ', '.' ), '-', $stem ) );
+        $stem = self::lower( str_replace( array( '_', ' ', '.' ), '-', $stem ) );
         return trim( preg_replace( '/-+/', '-', $stem ), '-' );
+    }
+
+    /** "%d0%ba%d0%be%d1%82" → "кот" (sanitize_title() Latin dışı harfleri böyle kodlar). */
+    public static function decode( $text ) {
+        if ( ! preg_match( '/%[0-9a-f]{2}/i', $text ) ) {
+            return $text;
+        }
+        $plain = rawurldecode( $text );
+        return preg_match( '//u', $plain ) ? $plain : $text;
+    }
+
+    private static function lower( $text ) {
+        return function_exists( 'mb_strtolower' ) ? mb_strtolower( $text, 'UTF-8' ) : strtolower( $text );
+    }
+
+    private static function length( $text ) {
+        return function_exists( 'mb_strlen' ) ? mb_strlen( $text, 'UTF-8' ) : strlen( $text );
     }
 
     /**
@@ -81,8 +99,44 @@ class ERDO_SEO {
             return true;
         }
 
-        // En az bir gerçek kelime (3+ harf) olmalı
-        return ! preg_match( '/[a-z]{3,}/', preg_replace( '/\d+/', '-', $s ) );
+        // En az bir gerçek kelime: 3+ Latin harfi ya da başka bir alfabeden harf
+        return ! preg_match( '/[a-z]{3,}|(?=[^\x00-\x7F])\p{L}/u', preg_replace( '/\d+/', '-', $s ) );
+    }
+
+    /** Kamera, telefon ve ekran görüntüsü adlarının parçaları; alt metinde başka kelime yoksa metin bir şey anlatmıyordur. */
+    const NAME_PARTS = array(
+        'img', 'image', 'dsc', 'dscn', 'dscf', 'dcim', 'pxl', 'mvimg', 'gopr', 'dji', 'sam', 'imag', 'pic', 'photo', 'picture', 'cimg', 'sdc', 'wa', 'vid',
+        'screenshot', 'screen', 'shot', 'ekran', 'görüntüsü', 'goruntusu', 'resmi', 'whatsapp', 'unnamed', 'untitled', 'adsız', 'adsiz', 'fb', 'received',
+        'output', 'asset', 'scaled', 'rotated', 'edited', 'copy', 'kopya', 'at', 'am', 'pm', 'jpg', 'jpeg', 'png', 'gif', 'webp', 'avif',
+    );
+
+    /**
+     * Alt metin yalnızca bir kamera / ekran görüntüsü adının tekrarı mı? Dosya adından
+     * farklı olarak cümle içinde geçen "WhatsApp" ya da "screenshot" sorun değildir.
+     */
+    private static function is_meaningless_alt( $alt ) {
+        $alt = self::lower( $alt );
+        if ( preg_match( '/^[0-9a-f-]{8,}$/', $alt ) && preg_match_all( '/\d/', $alt ) >= strlen( $alt ) * 0.25 ) {
+            return true; // hash / UUID
+        }
+        foreach ( preg_split( '/[^\p{L}\p{M}\p{N}]+/u', $alt, -1, PREG_SPLIT_NO_EMPTY ) as $word ) {
+            $letters = preg_replace( '/\p{N}+/u', '', $word );
+            if ( $letters !== $word && in_array( $letters, array_merge( self::NAME_PARTS, array( 'p' ) ), true ) ) {
+                continue; // img1234, p1010123
+            }
+            if ( in_array( $word, self::NAME_PARTS, true ) ) {
+                continue;
+            }
+            if ( preg_match( '/[a-z]{2,}|(?=[^\x00-\x7F])\p{L}/u', $letters ) ) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** Kelimelerin boşlukla ayrılmadığı yazılar (Çince, Japonca, Tayca, Laoca, Kmerce, Birmanca). */
+    private static function is_unspaced( $text ) {
+        return (bool) preg_match( '/[\p{Han}\p{Hiragana}\p{Katakana}\p{Thai}\p{Lao}\p{Khmer}\p{Myanmar}]/u', $text );
     }
 
     /** array( 'pass' => bool, 'points' => int, 'msg' => string ) */
@@ -95,7 +149,7 @@ class ERDO_SEO {
         if ( preg_match( '/[_\s]/', $stem ) ) {
             return array( 'pass' => false, 'points' => (int) round( $w / 2 ), 'msg' => __( 'Filename contains underscores or spaces. Use hyphens between words.', 'erdo-image-optimizer' ) );
         }
-        if ( strlen( self::clean_stem( $stem ) ) > 80 ) {
+        if ( self::length( self::clean_stem( $stem ) ) > 80 ) {
             return array( 'pass' => true, 'points' => $w - 5, 'msg' => __( 'Filename is very long. A few descriptive words are enough.', 'erdo-image-optimizer' ) );
         }
         return array( 'pass' => true, 'points' => $w, 'msg' => __( 'Descriptive, hyphenated filename.', 'erdo-image-optimizer' ) );
@@ -117,12 +171,13 @@ class ERDO_SEO {
             return array( 'pass' => false, 'points' => 0, 'msg' => __( 'Alt text is missing. Describe the image for search engines and screen readers, or mark it as decorative.', 'erdo-image-optimizer' ) );
         }
 
-        $slug = sanitize_title( $alt );
+        $slug = self::decode( sanitize_title( $alt ) );
+        $name = self::clean_stem( $stem );
 
-        if ( self::is_meaningless_name( $slug ) ) {
+        if ( self::is_meaningless_alt( $alt ) ) {
             return array( 'pass' => false, 'points' => 5, 'msg' => __( 'Alt text just repeats a camera-style filename. Describe what the image shows.', 'erdo-image-optimizer' ) );
         }
-        if ( preg_match( '/\.(jpe?g|png|gif|webp|avif)\b/i', $alt ) || preg_match( '/^[\p{L}\p{N}]+([-_][\p{L}\p{N}]+)+$/u', $alt ) ) {
+        if ( preg_match( '/\.(jpe?g|png|gif|webp|avif)\b/i', $alt ) || self::looks_like_filename( $alt, $name ) ) {
             return array( 'pass' => false, 'points' => 10, 'msg' => __( 'Alt text looks like a filename. Write it as a short sentence.', 'erdo-image-optimizer' ) );
         }
         if ( preg_match( '/^(an?\s+|the\s+)?(image|picture|photo|photograph|pic|graphic|screenshot)\s+(of|showing|shows)\b/iu', $alt )
@@ -133,27 +188,48 @@ class ERDO_SEO {
         if ( self::is_stuffed( $alt ) ) {
             return array( 'pass' => false, 'points' => 15, 'msg' => __( 'Alt text looks like a keyword list. Google treats this as spam; describe the image in one natural sentence.', 'erdo-image-optimizer' ) );
         }
-        if ( function_exists( 'mb_strlen' ) ? mb_strlen( $alt ) > 150 : strlen( $alt ) > 150 ) {
+        if ( self::length( $alt ) > 150 ) {
             return array( 'pass' => false, 'points' => 25, 'msg' => __( 'Alt text is very long. Keep it under about 125 characters; put longer descriptions in the caption.', 'erdo-image-optimizer' ) );
         }
-        if ( $slug === self::clean_stem( $stem ) ) {
+        if ( $slug === $name ) {
             return array( 'pass' => true, 'points' => $w - 10, 'msg' => __( 'Alt text only repeats the filename. A short description of what is shown works better.', 'erdo-image-optimizer' ) );
         }
-        if ( ! preg_match( '/\s/u', $alt ) ) {
+        if ( ! preg_match( '/\s/u', $alt ) && ( ! self::is_unspaced( $alt ) || self::length( $alt ) < 4 ) ) {
             return array( 'pass' => true, 'points' => $w - 10, 'msg' => __( 'Alt text is a single word. Fine for logos and icons; photos usually need a short description.', 'erdo-image-optimizer' ) );
         }
         return array( 'pass' => true, 'points' => $w, 'msg' => __( 'Descriptive alt text.', 'erdo-image-optimizer' ) );
     }
 
+    /** Boşluksuz, tireli ya da alt çizgili ad; "T-shirt" ve "Coca-Cola" gibi tek tireli kelimeler değil. */
+    private static function looks_like_filename( $alt, $name ) {
+        if ( ! preg_match( '/^[\p{L}\p{M}\p{N}]+([-_][\p{L}\p{M}\p{N}]+)+$/u', $alt ) ) {
+            return false;
+        }
+        return false !== strpos( $alt, '_' ) || substr_count( $alt, '-' ) >= 2 || self::lower( $alt ) === $name;
+    }
+
+    /** Tekrarı anahtar kelime doldurma sayılmayan sık kelimeler (3+ harfliler; kısalar zaten sayılmaz). */
+    const STOPWORDS = array(
+        'the', 'and', 'for', 'with', 'from', 'that', 'this', 'are', 'was', 'his', 'her', 'its', 'their', 'into', 'over', 'two', 'one', 'next',
+        'bir', 'ile', 'için', 'olan', 'gibi', 'daha', 'üzerinde',
+        'der', 'die', 'das', 'den', 'dem', 'des', 'und', 'ein', 'eine', 'einem', 'einen', 'einer', 'mit', 'auf', 'vor', 'von', 'zum', 'zur', 'für', 'bei',
+        'les', 'une', 'des', 'dans', 'avec', 'sur', 'pour', 'par', 'aux',
+        'los', 'las', 'una', 'del', 'con', 'por', 'para', 'sobre', 'que', 'uma', 'com', 'dos', 'das', 'nos', 'nas',
+        'gli', 'della', 'delle', 'dello', 'degli', 'nel', 'nella', 'che', 'per', 'sul', 'sulla',
+        'het', 'een', 'van', 'voor', 'met', 'naar', 'aan', 'som', 'och', 'til', 'med',
+        'для', 'под', 'над', 'при', 'что', 'это', 'как', 'его', 'или', 'jest', 'oraz', 'nad', 'pod', 'przy',
+        'και', 'του', 'της', 'των', 'στη', 'στο', 'στην', 'στον', 'την', 'τον', 'του', 'μια', 'ένα', 'ένας', 'για', 'από',
+        'على', 'من', 'إلى', 'في', 'مع', 'את', 'של', 'על', 'עם', 'में', 'और', 'एक', 'पर',
+    );
+
     /** Aynı kelime 3+ kez geçiyor ya da virgülle ayrılmış uzun bir liste. */
     private static function is_stuffed( $alt ) {
-        if ( substr_count( $alt, ',' ) >= 4 ) {
+        if ( preg_match_all( '/[,،、，]/u', $alt ) >= 4 ) {
             return true;
         }
-        $words = preg_split( '/[^\p{L}\p{N}]+/u', function_exists( 'mb_strtolower' ) ? mb_strtolower( $alt ) : strtolower( $alt ), -1, PREG_SPLIT_NO_EMPTY );
         $count = array();
-        foreach ( $words as $word ) {
-            if ( strlen( $word ) >= 3 ) {
+        foreach ( preg_split( '/[^\p{L}\p{M}\p{N}]+/u', self::lower( $alt ), -1, PREG_SPLIT_NO_EMPTY ) as $word ) {
+            if ( self::length( $word ) >= 3 && ! in_array( $word, self::STOPWORDS, true ) ) {
                 $count[ $word ] = ( $count[ $word ] ?? 0 ) + 1;
             }
         }

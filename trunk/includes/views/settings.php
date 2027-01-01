@@ -97,7 +97,7 @@ $erdo_switch = function ( $name, $title, $desc, $checked, $disabled = false ) {
             <?php
             $erdo_switch( 'erdo_smart_quality', __( 'Smart quality', 'erdo-image-optimizer' ), __( 'Find the lowest quality that still looks the same, per image. Replaces the quality slider.', 'erdo-image-optimizer' ), get_option( 'erdo_smart_quality', 0 ) );
             $erdo_switch( 'erdo_lossless', __( 'Lossless WebP', 'erdo-image-optimizer' ), __( 'Pixel-identical copies. Usually larger; copies bigger than the original are not kept.', 'erdo-image-optimizer' ), get_option( 'erdo_lossless', 0 ) );
-            $erdo_switch( 'erdo_auto_webp', __( 'Convert new uploads', 'erdo-image-optimizer' ), __( 'Create the copies automatically right after an image is uploaded.', 'erdo-image-optimizer' ), get_option( 'erdo_auto_webp', 0 ) );
+            $erdo_switch( 'erdo_auto_webp', __( 'Convert new uploads', 'erdo-image-optimizer' ), __( 'Create the copies automatically in the background after an image is uploaded.', 'erdo-image-optimizer' ), get_option( 'erdo_auto_webp', 0 ) );
             ?>
         </fieldset>
 
@@ -150,7 +150,7 @@ $erdo_switch = function ( $name, $title, $desc, $checked, $disabled = false ) {
             <div class="erdo-card-h"><legend><h2><?php esc_html_e( 'Uploads', 'erdo-image-optimizer' ); ?></h2></legend></div>
             <?php
             $erdo_switch( 'erdo_auto_sanitize', __( 'Clean file names', 'erdo-image-optimizer' ), __( 'Replace spaces, underscores and special characters with hyphens when an image is uploaded.', 'erdo-image-optimizer' ), get_option( 'erdo_auto_sanitize', 0 ) );
-            $erdo_switch( 'erdo_remove_exif', __( 'Remove camera data (EXIF)', 'erdo-image-optimizer' ), __( 'Strip camera details and GPS location from new uploads. This rewrites the uploaded original once.', 'erdo-image-optimizer' ), get_option( 'erdo_remove_exif', 0 ) );
+            $erdo_switch( 'erdo_remove_exif', __( 'Remove camera data (EXIF)', 'erdo-image-optimizer' ), __( 'Strip camera details and GPS location from new uploads, including every size and the full-size original. Image quality does not change.', 'erdo-image-optimizer' ), get_option( 'erdo_remove_exif', 0 ) );
             ?>
             <div class="erdo-srow">
                 <div>

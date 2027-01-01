@@ -161,7 +161,7 @@ class ERDO_WebP_Server {
         }
 
         if ( is_array( $record ) && ! empty( $record['formats'] ) ) {
-            $ok = isset( $record['formats'][ $fmt ][ basename( $path ) ] );
+            $ok = isset( $record['formats'][ $fmt ][ wp_basename( $path ) ] );
         } else {
             $ok = self::file_exists_cached( $path . '.' . $fmt );
         }

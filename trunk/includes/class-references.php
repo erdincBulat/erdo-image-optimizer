@@ -30,7 +30,7 @@ class ERDO_References {
     public static function replace( callable $map_fn, $needle, $dry_run = false ) {
         global $wpdb;
         $count = array( 'posts' => 0, 'meta' => 0, 'options' => 0, 'terms' => 0, 'users' => 0 );
-        $like  = '%' . $wpdb->esc_like( $needle ) . '%';
+        $like  = self::like( $needle );
 
         // phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
 
@@ -115,6 +115,24 @@ class ERDO_References {
         return $count;
     }
 
+    /**
+     * Aday satırları bulan LIKE kalıbı. ASCII dışı harfler içerikte düz, yüzde kodlu (%D0%BA) ya da
+     * JSON kaçışlı (\u043a) durabilir: yerlerine joker konur, kesin eşleşmeye callback karar verir.
+     */
+    private static function like( $needle ) {
+        global $wpdb;
+        $parts = preg_split( '/(?:[^\x20-\x7E]|%[0-9a-f]{2})+/i', (string) $needle, -1, PREG_SPLIT_NO_EMPTY );
+        if ( array( $needle ) !== $parts && strlen( implode( '', $parts ) ) < 4 ) {
+            $parts = array_filter( explode( '/', self::uploads_path() ), 'strlen' ); // ayırt edici ASCII parça yok: uploads geçen her satır
+        }
+        return '%' . implode( '%', array_map( array( $wpdb, 'esc_like' ), $parts ) ) . '%';
+    }
+
+    /** Bir adın veritabanında durabileceği yazımlar: düz, yüzde kodlu, JSON kaçışlı. */
+    public static function spellings( $name ) {
+        return array_values( array_unique( array( $name, rawurlencode( $name ), substr( (string) wp_json_encode( $name ), 1, -1 ) ) ) );
+    }
+
     /** termmeta / usermeta satırları. Döner: değişen satır sayısı. */
     private static function replace_in_meta_table( $type, $like, callable $map_fn, $dry_run ) {
         global $wpdb;
@@ -191,16 +209,17 @@ class ERDO_References {
             return $text;
         }
 
-        return preg_replace_callback( $pattern, function ( $m ) use ( $map_fn ) {
-            $escaped = false !== strpos( $m[0], '\\/' );
-            $rel     = str_replace( '\\/', '/', $m['rel'] );
+        $out = preg_replace_callback( $pattern, function ( $m ) use ( $map_fn ) {
+            $escaped = false !== strpos( $m[0], '\\' );
+            $rel     = self::unescape( $m['rel'] );
             $new     = $map_fn( $rel );
             if ( null === $new || $new === $rel ) {
                 return $m[0];
             }
-            $new = $escaped ? str_replace( '/', '\\/', $new ) : $new;
+            $new = $escaped ? substr( (string) wp_json_encode( $new ), 1, -1 ) : $new;
             return $m['prefix'] . $new;
         }, $text );
+        return null === $out ? $text : $out; // PCRE hatası: içeriği boşaltma, olduğu gibi bırak
     }
 
     /** Metindeki uploads görsel yolları (göreli, "/" ayraçlı): array( "2026/10/a-300x200.jpg", … ) */
@@ -213,8 +232,17 @@ class ERDO_References {
             return array();
         }
         return array_values( array_unique( array_map( function ( $rel ) {
-            return rawurldecode( str_replace( '\\/', '/', $rel ) );
+            return rawurldecode( self::unescape( $rel ) );
         }, $m['rel'] ) ) );
+    }
+
+    /** JSON kaçışlarını çözer: "2026\/10\/\u043a.jpg" → "2026/10/к.jpg". */
+    private static function unescape( $rel ) {
+        if ( false === strpos( $rel, '\\u' ) ) {
+            return str_replace( '\\/', '/', $rel );
+        }
+        $plain = json_decode( '"' . $rel . '"' );
+        return is_string( $plain ) ? $plain : str_replace( '\\/', '/', $rel );
     }
 
     /** Uploads URL yolu, ör. "/wp-content/uploads/" */
@@ -234,8 +262,10 @@ class ERDO_References {
             return preg_quote( $p, '~' );
         }, array_filter( explode( '/', $upath ), 'strlen' ) );
         $prefix = $sep . implode( $sep, $parts ) . $sep;
-        // Dosya yolu: ayraçlar dışında boşluk, tırnak, <>, () ve ters bölü içermez.
-        $seg = '[^\s"\'<>()\\\\/?#]+';
+        // Dosya yolu: ayraçlar dışında boşluk, tırnak, <>, () ve ters bölü içermez; JSON'da \uXXXX olabilir.
+        // Seçenekli tekrar "(?:a|b)+" yerine açılmış biçim: uzun metinde PCRE yığınını taşırmaz.
+        $chr = '[^\s"\'<>()\\\\/?#]*';
+        $seg = $chr . '(?:\\\\u[0-9a-f]{4}' . $chr . ')*';
         // Ayraç "~": karakter sınıfında "#" geçtiği için "#" ayraç olarak kullanılamaz.
         $cache[ $upath ] = '~(?P<prefix>' . $prefix . ')(?P<rel>(?:' . $seg . $sep . ')*' . $seg . '\.(?:' . self::EXT . '))(?![\w.])~i';
         return $cache[ $upath ];
@@ -255,6 +285,11 @@ class ERDO_References {
         $base = trailingslashit( wp_normalize_path( $base ) );
         $dir  = trailingslashit( wp_normalize_path( $dir ) );
         return 0 === strpos( $dir, $base );
+    }
+
+    /** Uzantısız dosya adı. pathinfo(), yerel ayar "C" iken ASCII dışı ilk kelimeyi atar. */
+    public static function stem( $path ) {
+        return preg_replace( '/\.[^.]*$/', '', wp_basename( (string) $path ) );
     }
 
     /** "2026/10/foto.jpg" → mutlak yol */

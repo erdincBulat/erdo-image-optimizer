@@ -24,7 +24,7 @@ class ERDO_AI {
     const MAX_TOKENS = array( 2048, 4096 );
 
     /** Görsel girdiyi destekleyen ucuz modeller, sırayla (sağlayıcı bağlı değilse atlanır). */
-    const MODEL_PREFERENCE = array( 'claude-haiku-4-5', 'gemini-2.5-flash', 'gpt-5-mini', 'gpt-4.1-mini' );
+    const MODEL_PREFERENCE = array( 'claude-haiku-5-5', 'gemini-3.5-flash-lite', 'gpt-6-luna', 'claude-haiku-4-5', 'gemini-3.1-flash-lite', 'gpt-5.4-mini' );
 
     public static function init() {
         add_action( self::CRON_HOOK, array( __CLASS__, 'cron_suggest' ) );
@@ -127,9 +127,9 @@ class ERDO_AI {
             // kesilirse (finish = length) bir kez daha geniş sınırla denenir.
             foreach ( self::MAX_TOKENS as $max_tokens ) {
                 try {
+                    // Sıcaklık (temperature) verilmez: yeni modeller yok sayıyor ya da reddediyor.
                     $builder = self::builder( $prompt, $image )
                         ->using_system_instruction( self::system_instruction( $ctx ) )
-                        ->using_temperature( 0.2 )
                         ->using_max_tokens( $max_tokens )
                         ->as_json_response( self::schema() );
                     $result = $builder->generate_text_result();
@@ -313,8 +313,11 @@ class ERDO_AI {
         }
         $editor->resize( self::MAX_SIDE, self::MAX_SIDE, false );
         $editor->set_quality( 82 );
-        $tmp   = wp_tempnam( 'erdo-ai' ) . '.jpg';
-        $saved = $editor->save( $tmp, 'image/jpeg' );
+        // wp_tempnam() yalnızca yönetim ekranında yüklüdür; REST ve cron isteklerinde değil.
+        require_once ABSPATH . 'wp-admin/includes/file.php';
+        $base  = wp_tempnam( 'erdo-ai' );
+        $saved = $editor->save( $base . '.jpg', 'image/jpeg' );
+        wp_delete_file( $base );
         if ( is_wp_error( $saved ) ) {
             return $saved;
         }
@@ -352,7 +355,7 @@ class ERDO_AI {
 
     /** Görselin içerikteki yerinin çevresindeki ~500 karakter düz metin. */
     private static function nearby_text( $content, $id ) {
-        $stem = pathinfo( (string) get_attached_file( $id ), PATHINFO_FILENAME );
+        $stem = ERDO_References::stem( (string) get_attached_file( $id ) );
         $pos  = false;
         foreach ( array( 'wp-image-' . $id . '"', 'wp-image-' . $id . ' ', '"id":' . $id . ',', '"id":' . $id . '}', $stem ) as $needle ) {
             if ( '' !== $needle && false !== ( $pos = strpos( $content, $needle ) ) ) {

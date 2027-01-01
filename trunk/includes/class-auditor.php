@@ -110,7 +110,7 @@ class ERDO_Auditor {
                     continue;
                 }
 
-                $file_name = basename( $file_path );
+                $file_name = wp_basename( $file_path );
                 $like_name = '%' . $wpdb->esc_like( $file_name ) . '%';
                 $sc_dbl    = '%="' . $id . '"%';
                 $sc_sng    = "%='" . $id . "'%";
@@ -283,7 +283,7 @@ class ERDO_Auditor {
             $meta         = $meta_by_post[ $post_id ]['_wp_attachment_metadata'] ?? array();
             $file         = $meta_by_post[ $post_id ]['_wp_attached_file'] ?? '';
             $alt          = $meta_by_post[ $post_id ]['_wp_attachment_image_alt'] ?? '';
-            $name         = pathinfo( $file, PATHINFO_FILENAME );
+            $name         = ERDO_References::stem( $file );
             $title        = $post['post_title'];
             $mime         = $post['post_mime_type'];
             $parent_title = ( $post['post_parent'] > 0 && isset( $parent_titles[ $post['post_parent'] ] ) )
@@ -427,7 +427,7 @@ class ERDO_Auditor {
                 'score'        => $score,
                 'checklist'    => $checklist,
                 'thumbnail'    => wp_get_attachment_image_url( $post_id, 'thumbnail' ),
-                'filename'     => basename( $file ),
+                'filename'     => wp_basename( $file ),
                 'parent_title' => $parent_title,
                 'id'           => $post_id,
                 'saved_bytes'  => $saved_bytes,
@@ -461,37 +461,40 @@ class ERDO_Auditor {
        EXIF TEMİZLEME
     ------------------------------------------------------------------ */
 
-    public static function clean_metadata( $post_id ) {
-        $file_path = get_attached_file( $post_id );
-
-        if ( ! $file_path || ! file_exists( $file_path ) ) {
-            return false;
+    /**
+     * Ana dosya, tüm alt boyutlar ve "-scaled" öncesi orijinaldeki kamera/GPS verisini siler
+     * (yeniden kodlamadan, bkz. ERDO_Metadata). Kayıtlı dosya boyutları güncellenmiş metadata döner.
+     */
+    public static function clean_metadata( $post_id, array $metadata ) {
+        $file = get_attached_file( $post_id );
+        if ( ! $file ) {
+            return $metadata;
         }
-
-        if ( extension_loaded( 'imagick' ) && class_exists( 'Imagick' ) ) {
-            try {
-                $img = new Imagick( $file_path );
-                $img->stripImage();
-                $img->writeImage( $file_path );
-                $img->clear();
-                $img->destroy();
-                self::clear_cache( $post_id );
-                return true;
-            } catch ( Exception $e ) {
-                // GD fallback'e düş
+        wp_raise_memory_limit( 'image' );
+        $dir     = dirname( $file );
+        $changed = false;
+        if ( ERDO_Metadata::strip( $file ) ) {
+            $changed = true;
+            if ( isset( $metadata['filesize'] ) ) {
+                $metadata['filesize'] = (int) filesize( $file );
             }
         }
-
-        $editor = wp_get_image_editor( $file_path );
-        if ( ! is_wp_error( $editor ) ) {
-            $saved = $editor->save( $file_path );
-            if ( ! is_wp_error( $saved ) ) {
-                self::clear_cache( $post_id );
-                return true;
+        foreach ( (array) ( $metadata['sizes'] ?? array() ) as $name => $size ) {
+            $path = empty( $size['file'] ) ? '' : $dir . '/' . wp_basename( $size['file'] );
+            if ( $path && ERDO_Metadata::strip( $path ) ) {
+                $changed = true;
+                if ( isset( $size['filesize'] ) ) {
+                    $metadata['sizes'][ $name ]['filesize'] = (int) filesize( $path );
+                }
             }
         }
-
-        return false;
+        if ( ! empty( $metadata['original_image'] ) && ERDO_Metadata::strip( $dir . '/' . wp_basename( $metadata['original_image'] ) ) ) {
+            $changed = true;
+        }
+        if ( $changed ) {
+            self::clear_cache( $post_id );
+        }
+        return $metadata;
     }
 
     /* ------------------------------------------------------------------
@@ -537,7 +540,7 @@ class ERDO_Auditor {
         $backups = is_array( $backups ) ? $backups : array();
         if ( empty( $backups[ self::RESIZE_BACKUP_KEY ] ) ) {
             $info = pathinfo( $file_path );
-            $name = wp_unique_filename( $info['dirname'], $info['filename'] . '-erdo-original.' . $info['extension'] );
+            $name = wp_unique_filename( $info['dirname'], ERDO_References::stem( $file_path ) . '-erdo-original.' . $info['extension'] );
             if ( ! copy( $file_path, $info['dirname'] . '/' . $name ) ) {
                 return false;
             }
@@ -591,8 +594,9 @@ class ERDO_Auditor {
     }
 
     /** Ana dosya değişti: alt boyutları ve (varsa) WebP/AVIF kardeşlerini yeniden üret. */
-    private static function regenerate( $post_id, $file_path ) {
+    public static function regenerate( $post_id, $file_path ) {
         clearstatcache();
+        $before = wp_get_attachment_metadata( $post_id );
 
         require_once ABSPATH . 'wp-admin/includes/image.php';
         $was_optimized = ERDO_Converter::is_optimized( $post_id );
@@ -601,6 +605,10 @@ class ERDO_Auditor {
         ERDO_Converter::resume_upload_hook();
 
         clearstatcache();
+        // "-scaled" dosyadan üretilince çekirdek, tam boyutlu orijinalin kaydını unutur.
+        if ( ! empty( $before['original_image'] ) && empty( $attach_data['original_image'] ) ) {
+            $attach_data['original_image'] = $before['original_image'];
+        }
         $attach_data['filesize'] = file_exists( $file_path ) ? filesize( $file_path ) : 0;
         wp_update_attachment_metadata( $post_id, $attach_data );
         foreach ( ERDO_Usage::shared_ids( array( $post_id ) )[ (int) $post_id ] ?? array() as $other ) {
@@ -642,7 +650,7 @@ class ERDO_Auditor {
 
         // Alan formda hep dolu gelir; yalnızca kullanıcı adı gerçekten değiştirdiyse
         // yeniden adlandır (yoksa alt metni kaydetmek "IMG_1234"ü sessizce taşırdı).
-        $current_stem = pathinfo( (string) get_attached_file( $post_id ), PATHINFO_FILENAME );
+        $current_stem = ERDO_References::stem( (string) get_attached_file( $post_id ) );
         if ( ! empty( $new_data['filename'] ) && trim( (string) $new_data['filename'] ) !== $current_stem ) {
             // rename_file() thumbnail'leri, guid'i ve post_content/postmeta URL
             // referanslarını da günceller — "Fix Filename" butonuyla aynı, tam
@@ -743,7 +751,7 @@ class ERDO_Auditor {
             return false;
         }
         // Kamera / ekran görüntüsü adları atlanır: "Img 1234" bir alt metin değildir.
-        $alt = ERDO_SEO::alt_from_filename( pathinfo( $file, PATHINFO_FILENAME ) );
+        $alt = ERDO_SEO::alt_from_filename( ERDO_References::stem( $file ) );
         if ( false === $alt ) {
             return false;
         }

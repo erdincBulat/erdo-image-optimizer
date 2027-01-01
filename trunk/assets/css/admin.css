@@ -319,7 +319,7 @@ input[type="checkbox"].erdo-switch:disabled { opacity: .45; cursor: default; }
 .erdo-dr-f { display: flex; align-items: center; gap: 8px; padding: 10px 16px; border-top: 1px solid var(--e-border); background: var(--e-subtle); }
 .erdo-preview { position: relative; overflow: hidden; border-radius: 6px; background: var(--e-subtle) repeating-conic-gradient(#e8e8ea 0 25%, transparent 0 50%) 0 0 / 16px 16px; }
 .erdo-preview img { display: block; width: 100%; max-height: 260px; object-fit: contain; }
-.erdo-preview .erdo-before-after-btn { position: absolute; right: 8px; bottom: 8px; }
+.erdo-preview .erdo-before-after-btn, .erdo-preview .erdo-before-after-btn:hover, .erdo-preview .erdo-before-after-btn:focus { position: absolute; right: 8px; bottom: 8px; background: #fff; }
 .erdo-sec-t { margin: 18px 0 6px; color: var(--e-muted); font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
 .erdo-dr-right > .erdo-sec-t:first-child { margin-top: 0; }
 .erdo-kv-table { width: 100%; border-collapse: collapse; font-size: 12px; }

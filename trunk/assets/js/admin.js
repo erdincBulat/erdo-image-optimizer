@@ -778,7 +778,7 @@ jQuery(function($) {
 
     $dr.on('input', '#erdo-input-filename', function() {
         var val = $(this).val();
-        var clean = val.toLowerCase().replace(/\s+/g, '-').replace(/[^a-z0-9\-]/g, '').replace(/-+/g, '-').replace(/^-|-$/g, '');
+        var clean = val.toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, '-').replace(/^-|-$/g, '');
         $('#erdo-filename-preview-val').text(clean);
         $('#erdo-filename-preview').prop('hidden', ! clean || clean === val);
     });

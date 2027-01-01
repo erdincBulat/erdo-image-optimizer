@@ -110,6 +110,44 @@ et_test( 'context: an image only used in a draft scores lower than a published o
     et_assert( $draft['points'] < $pub['points'], "draft={$draft['points']} published={$pub['points']}" );
 } );
 
+/* --- Other scripts and false alarms (PLAN-3.1 C1, C2) --------------- */
+et_test( 'alt: a good alt text in any script gets full points', function () {
+    $alts = array(
+        'ru' => 'Рыжий кот спит на крыше дома', 'el' => 'Μια γάτα κοιμάται στη στέγη', 'ar' => 'قطة نائمة على سطح المنزل', 'he' => 'חתול ישן על גג הבית',
+        'hi' => 'घर की छत पर सोती हुई बिल्ली', 'ja' => '屋根の上で眠る茶色の猫', 'zh' => '一只橘猫睡在屋顶上', 'ko' => '지붕 위에서 자는 고양이', 'th' => 'แมวนอนหลับบนหลังคาบ้าน', 'tr' => 'Çatıda uyuyan kızıl kedi',
+    );
+    foreach ( $alts as $lang => $alt ) {
+        et_eq( 40, ERDO_SEO::check_alt( $alt, 'img-1' )['points'], $lang );
+    }
+} );
+
+et_test( 'alt: weak alts are still caught in other scripts', function () {
+    et_eq( false, ERDO_SEO::check_alt( 'кот, рыжий кот, купить кот, кот цена, кот недорого', 'x' )['pass'], 'ru keyword list' );
+    et_eq( false, ERDO_SEO::check_alt( '猫、犬、鳥、魚、馬、牛', 'x' )['pass'], 'ja list' );
+    et_eq( false, ERDO_SEO::check_alt( 'кот-на-крыше', 'кот-на-крыше' )['pass'], 'ru file name' );
+} );
+
+et_test( 'alt: common words and brand names are no false alarm', function () {
+    foreach ( array(
+        'The chef and the waiter stand at the bar and smile',
+        'Der Hund und der Mann und der Ball auf der Wiese',
+        'WhatsApp logo on a green background',
+        'Settings page screenshot with the dark theme',
+        'Trophy received by the winning team',
+        'Coca-Cola',
+        'T-shirt',
+        'TV',
+    ) as $alt ) {
+        et_eq( true, ERDO_SEO::check_alt( $alt, 'some-file' )['pass'], $alt );
+    }
+} );
+
+et_test( 'alt: camera, messenger and hash names still fail', function () {
+    foreach ( array( 'IMG 1234', 'Img_1234', 'DSC 0042', 'PXL 20240101 123456', 'WhatsApp Image 2024-01-01 at 12.00.00', 'Screenshot 2024 05 01', 'Screenshot', 'received 1234567890', 'P1010123', '8f14e45fceea167a5a36dedd4bea2543', '12345', 'Untitled 1', 'Ekran Görüntüsü 2024' ) as $alt ) {
+        et_eq( false, ERDO_SEO::check_alt( $alt, 'some-file' )['pass'], $alt );
+    }
+} );
+
 /* --- Image sitemap (core wp-sitemap.xml) --------------------------- */
 et_test( 'image sitemap: listed in wp-sitemap.xml with image:loc for published pages only', function () use ( $m ) {
     if ( ! get_option( 'blog_public' ) ) {

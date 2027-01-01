@@ -980,7 +980,7 @@ class ERDO_Admin_Page {
         check_ajax_referer( 'erdo_nonce', 'nonce' );
         $this->verify_capability();
         if ( ERDO_Queue::is_running() && ! empty( $_POST['assist'] ) ) {
-            ERDO_Queue::process_batch( 5 );
+            ERDO_Queue::process_batch( 5, 8 );
         }
         $status             = ERDO_Queue::get_status();
         $status['can_undo'] = (bool) ERDO_Queue::can_undo();
@@ -1159,7 +1159,7 @@ class ERDO_Admin_Page {
         if ( ! empty( $_POST['dry'] ) ) {
             $can = 0;
             foreach ( $ids as $id ) {
-                $can += false !== ERDO_SEO::alt_from_filename( pathinfo( (string) get_attached_file( $id ), PATHINFO_FILENAME ) ) ? 1 : 0;
+                $can += false !== ERDO_SEO::alt_from_filename( ERDO_References::stem( (string) get_attached_file( $id ) ) ) ? 1 : 0;
             }
             wp_send_json_success( array( 'total' => count( $ids ), 'can' => $can ) );
         }
@@ -1428,7 +1428,7 @@ class ERDO_Admin_Page {
                 'used_on'       => $sources ? $sources[0]['label'] : '',
                 'current_alt'   => (string) get_post_meta( $id, '_wp_attachment_image_alt', true ),
                 'current_title' => (string) get_the_title( $id ),
-                'current_stem'  => pathinfo( $file, PATHINFO_FILENAME ),
+                'current_stem'  => ERDO_References::stem( $file ),
                 'alt'           => (string) $s['alt'],
                 'title'         => (string) $s['title'],
                 'stem'          => (string) $s['filename'],

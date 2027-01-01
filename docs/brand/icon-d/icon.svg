@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+<title>Erdo Image Optimizer</title>
+<style>
+#score{stroke-dasharray:232;stroke-dashoffset:0;animation:score 6s cubic-bezier(.4,0,.2,1) infinite}
+#up{animation:up 6s cubic-bezier(.3,0,.2,1) infinite}
+#sun{animation:sun 6s cubic-bezier(.3,0,.2,1) infinite}
+@keyframes score{0%{stroke-dashoffset:0;stroke:#1FC46B}5%,12%{stroke-dashoffset:172;stroke:#FFB020}26%{stroke-dashoffset:96;stroke:#FFB020}42%,100%{stroke-dashoffset:0;stroke:#1FC46B}}
+@keyframes up{0%{transform:none;opacity:1}5%,32%{transform:translateY(10px);opacity:0}44%,100%{transform:none;opacity:1}}
+@keyframes sun{0%{transform:none}5%,12%{transform:translateY(26px)}42%,100%{transform:none}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important}}
+</style>
+<defs>
+<linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4C7BFF"/><stop offset=".55" stop-color="#2856E8"/><stop offset="1" stop-color="#1E45C4"/></linearGradient>
+<clipPath id="pic"><rect x="48" y="52" width="136" height="128" rx="10"/></clipPath>
+</defs>
+<rect width="256" height="256" rx="56" fill="url(#bg)"/>
+<rect x="30" y="34" width="172" height="164" rx="28" fill="#fff"/>
+<g clip-path="url(#pic)">
+<rect x="48" y="52" width="136" height="128" fill="#9ED4FF"/>
+<circle id="sun" cx="84" cy="86" r="17" fill="#FFB020"/>
+<path d="M36 164l37-40a9 9 0 0 1 13 0l20 21 38-43a9 9 0 0 1 13.500 0L204 152v40H36z" fill="#2856E8"/>
+</g>
+<circle cx="178" cy="178" r="60" fill="#2450DC"/>
+<circle cx="178" cy="178" r="48" fill="#fff"/>
+<circle cx="178" cy="178" r="37" fill="none" stroke="#DCE3EE" stroke-width="15"/>
+<circle id="score" cx="178" cy="178" r="37" fill="none" stroke="#1FC46B" stroke-width="15" stroke-linecap="round" transform="rotate(-90 178 178)"/>
+<path id="up" d="M178 194v-30M165 176l13-13 13 13" fill="none" stroke="#1E45C4" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

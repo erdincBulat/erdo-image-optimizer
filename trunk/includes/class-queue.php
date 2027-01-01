@@ -15,12 +15,22 @@ if ( ! defined( 'ABSPATH' ) ) { exit; }
  *   erdo_queue_errors   — hatalı ID'ler dizisi
  *   erdo_queue_status   — 'idle' | 'running' | 'done' | 'cancelled'
  *   erdo_queue_started  — Unix timestamp
+ *   erdo_queue_current  — şu an işlenen ID; sonraki partide hâlâ duruyorsa o görsel PHP'yi düşürmüştür
  */
 class ERDO_Queue {
 
     const HOOK         = 'erdo_bg_process';
     const INTERVAL     = 'erdo_two_min';
     const BATCH_SIZE   = 25;
+    /** Cron partisinin süresi (sn); tarayıcıdan gelen istekler START_SECONDS ile sınırlıdır. */
+    const MAX_SECONDS   = 50;
+    const START_SECONDS = 5;
+    /** Sahibi yok olmuş kilit bu süre sonunda düşer; her görselden önce yenilenir. */
+    const LOCK_SECONDS  = 180;
+
+    const STATE = array( 'erdo_queue_ids', 'erdo_queue_action', 'erdo_queue_done', 'erdo_queue_errors', 'erdo_queue_skipped', 'erdo_queue_status', 'erdo_queue_started', 'erdo_queue_current' );
+
+    private static $locked = false;
 
     /* ------------------------------------------------------------------
        CRON INTERVAL KAYDI
@@ -62,8 +72,8 @@ class ERDO_Queue {
             wp_schedule_event( time(), self::INTERVAL, self::HOOK );
         }
 
-        // İlk batch'i hemen işle
-        self::process_batch();
+        // İlk görselleri hemen işle: kısa kuyruklar bu istekte biter, uzunlar isteği bekletmez.
+        self::process_batch( self::BATCH_SIZE, self::START_SECONDS );
 
         return true;
     }
@@ -74,8 +84,9 @@ class ERDO_Queue {
 
     public static function cancel() {
         wp_clear_scheduled_hook( self::HOOK );
-        update_option( 'erdo_queue_status', 'cancelled' );
+        update_option( 'erdo_queue_status', 'cancelled', false );
         delete_option( 'erdo_queue_ids' );
+        delete_option( 'erdo_queue_current' );
     }
 
     /* ------------------------------------------------------------------
@@ -83,77 +94,116 @@ class ERDO_Queue {
     ------------------------------------------------------------------ */
 
     /**
-     * Bir parti işler. Cron ve (pencere açıkken) tarayıcı aynı anda çağırabilir;
-     * kilit aynı görsellerin iki kez işlenmesini önler. Takılı kalan kilit 5 dk sonra düşer.
+     * Bir parti işler: $size görsel ya da $seconds saniye, hangisi önce dolarsa. Cron ve
+     * (pencere açıkken) tarayıcı aynı anda çağırabilir; kilit görsellerin iki kez işlenmesini önler.
      */
-    public static function process_batch( $size = self::BATCH_SIZE ) {
+    public static function process_batch( $size = self::BATCH_SIZE, $seconds = self::MAX_SECONDS ) {
         if ( ! add_option( 'erdo_queue_lock', time(), '', false ) ) {
-            if ( time() - (int) get_option( 'erdo_queue_lock', 0 ) < 300 ) {
+            self::forget( array( 'erdo_queue_lock' ) );
+            if ( time() - (int) get_option( 'erdo_queue_lock', 0 ) < self::LOCK_SECONDS ) {
                 return;
             }
             update_option( 'erdo_queue_lock', time(), false );
         }
+        // Bellek ya da süre sınırı PHP'yi düşürürse "finally" çalışmaz, kapanış işlevi çalışır.
+        if ( ! self::$locked ) {
+            register_shutdown_function( array( __CLASS__, 'unlock' ) );
+        }
+        self::$locked = true;
         try {
             // Cron, argümansız do_action ile boş dize geçirir: varsayılana düş.
-            self::run_batch( (int) $size > 0 ? (int) $size : self::BATCH_SIZE );
+            self::run_batch( (int) $size > 0 ? (int) $size : self::BATCH_SIZE, microtime( true ) + $seconds );
         } finally {
+            self::unlock();
+        }
+    }
+
+    public static function unlock() {
+        if ( self::$locked ) {
+            self::$locked = false;
             delete_option( 'erdo_queue_lock' );
         }
     }
 
-    private static function run_batch( $size ) {
-        if ( get_option( 'erdo_queue_status' ) !== 'running' ) {
-            wp_clear_scheduled_hook( self::HOOK );
-            return;
+    /** Başka bir isteğin (iptal, yeni kuyruk) yazdığı değerler görülsün. */
+    private static function forget( array $names ) {
+        foreach ( array_merge( $names, array( 'alloptions', 'notoptions' ) ) as $name ) {
+            wp_cache_delete( $name, 'options' );
         }
+    }
 
-        $ids     = get_option( 'erdo_queue_ids', array() );
-        $action  = get_option( 'erdo_queue_action', 'convert' );
-        $errors  = get_option( 'erdo_queue_errors', array() );
-        $done    = (int) get_option( 'erdo_queue_done', 0 );
-        $skipped = (int) get_option( 'erdo_queue_skipped', 0 );
-
-        if ( empty( $ids ) ) {
-            self::finish();
-            return;
-        }
-
-        $batch = array_splice( $ids, 0, $size );
-
-        foreach ( $batch as $id ) {
-            $id = (int) $id;
-
-            if ( 'convert' === $action ) {
-                $result = ERDO_Converter::convert( $id );
-                // Zaten modern formatta / animasyonlu / kopyası daha büyük çıkan
-                // görseller hata değil, atlanan (skip) sayılır.
-                if ( is_wp_error( $result ) ) {
-                    $errors[] = $id;
-                } elseif ( 'ok' !== $result['status'] ) {
-                    $skipped++;
-                }
-            } elseif ( 'delete' === $action ) {
-                // Toplu "silme" = sıkı denetimli karantina; kullanımda olabilecekler atlanır.
-                $result = ERDO_Quarantine::quarantine( $id, true );
-                if ( is_wp_error( $result ) ) {
-                    if ( in_array( $result->get_error_code(), array( 'in_use', 'maybe_in_use', 'already', 'shared' ), true ) ) {
-                        $skipped++;
-                    } else {
-                        $errors[] = $id;
-                    }
-                }
+    private static function run_batch( $size, $until ) {
+        for ( $i = 0; $i < $size && ( 0 === $i || microtime( true ) < $until ); $i++ ) {
+            self::forget( self::STATE );
+            if ( 'running' !== get_option( 'erdo_queue_status' ) ) {
+                wp_clear_scheduled_hook( self::HOOK );
+                return;
             }
 
-            $done++;
+            $ids     = (array) get_option( 'erdo_queue_ids', array() );
+            $started = (int) get_option( 'erdo_queue_started', 0 );
+
+            // Önceki istek bu görselde düştü (bellek, süre): bir daha denenmez, hata sayılır.
+            $crashed = (int) get_option( 'erdo_queue_current', 0 );
+            if ( $crashed ) {
+                self::count( 'error', $crashed );
+            }
+            if ( ! $ids ) {
+                self::finish();
+                return;
+            }
+
+            $id = (int) array_shift( $ids );
+            update_option( 'erdo_queue_current', $id, false );
+            update_option( 'erdo_queue_ids', $ids, false );
+            update_option( 'erdo_queue_lock', time(), false );
+            if ( function_exists( 'set_time_limit' ) ) {
+                @set_time_limit( 120 ); // phpcs:ignore WordPress.PHP.NoSilencedErrors, Squiz.PHP.DiscouragedFunctions
+            }
+
+            $outcome = self::process( $id, get_option( 'erdo_queue_action', 'convert' ) );
+
+            self::forget( self::STATE );
+            if ( (int) get_option( 'erdo_queue_started', 0 ) !== $started ) {
+                continue; // bu sırada yeni bir kuyruk başlatıldı: sonuç ona yazılmaz
+            }
+            self::count( $outcome, $id );
+            if ( ! $ids && 'running' === get_option( 'erdo_queue_status' ) ) {
+                self::finish();
+                return;
+            }
         }
+    }
 
-        update_option( 'erdo_queue_ids',     $ids,     false );
-        update_option( 'erdo_queue_done',    $done,    false );
-        update_option( 'erdo_queue_errors',  $errors,  false );
-        update_option( 'erdo_queue_skipped', $skipped, false );
+    /** Döner: 'ok' | 'skipped' | 'error' */
+    private static function process( $id, $action ) {
+        try {
+            if ( 'delete' === $action ) {
+                // Toplu "silme" = sıkı denetimli karantina; kullanımda olabilecekler atlanır.
+                $result = ERDO_Quarantine::quarantine( $id, true );
+                if ( ! is_wp_error( $result ) ) {
+                    return 'ok';
+                }
+                return in_array( $result->get_error_code(), array( 'in_use', 'maybe_in_use', 'already', 'shared' ), true ) ? 'skipped' : 'error';
+            }
+            $result = ERDO_Converter::convert( $id );
+            if ( is_wp_error( $result ) ) {
+                return 'error';
+            }
+            // Zaten modern formatta / animasyonlu / kopyası daha büyük çıkan görseller hata değil.
+            return 'ok' === $result['status'] ? 'ok' : 'skipped';
+        } catch ( Throwable $e ) {
+            return 'error';
+        }
+    }
 
-        if ( empty( $ids ) ) {
-            self::finish();
+    private static function count( $outcome, $id ) {
+        delete_option( 'erdo_queue_current' );
+        update_option( 'erdo_queue_done', (int) get_option( 'erdo_queue_done', 0 ) + 1, false );
+        if ( 'skipped' === $outcome ) {
+            update_option( 'erdo_queue_skipped', (int) get_option( 'erdo_queue_skipped', 0 ) + 1, false );
+        } elseif ( 'error' === $outcome ) {
+            update_option( 'erdo_queue_errors', array_merge( (array) get_option( 'erdo_queue_errors', array() ), array( (int) $id ) ), false );
         }
     }
 
@@ -163,7 +213,7 @@ class ERDO_Queue {
 
     private static function finish() {
         wp_clear_scheduled_hook( self::HOOK );
-        update_option( 'erdo_queue_status', 'done' );
+        update_option( 'erdo_queue_status', 'done', false );
         delete_option( 'erdo_queue_ids' );
 
         if ( 'convert' === get_option( 'erdo_queue_action' ) ) {

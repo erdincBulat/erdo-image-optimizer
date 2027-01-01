@@ -2,7 +2,7 @@
 
 _2027-01-01. Faz 1 (teşhis) çıktısı. Ortamlar: yerel WP 7.2 / PHP 8.3 / GD, staging WP 7.1.5 / PHP 8.5 / Imagick 7.1.2 / LiteSpeed._
 
-**Durum:** Faz 1 ve Faz 2 tamamlandı (2027-01-01): A1–A5, B1, D1, D4 `trunk/` içinde düzeltildi, henüz yayımlanmadı. Sırada Faz 3.
+**Durum:** Faz 1–3 tamamlandı (2027-01-01): A1–A5, B1–B11, C1–C5, D1, D4 `trunk/` içinde düzeltildi, sürüm 3.0.1 oldu, henüz yayımlanmadı. Sırada 3.0.1 yayını, sonra Faz 4.
 
 Kanıt sütunu: **Ö** = çalıştırılıp ölçüldü, **K** = kod okumasıyla bulundu (düzeltmeden önce testle doğrulanacak).
 
@@ -32,6 +32,12 @@ Kanıt sütunu: **Ö** = çalıştırılıp ölçüldü, **K** = kod okumasıyla
 | B10 | GD yolunda `wp_raise_memory_limit( 'image' )` yok | K |
 | B11 | PHP 8.5: `imagedestroy()` uyarısı | Ö |
 
+**Faz 3'te ek olarak bulunan ve düzeltilenler**
+- C3 yalnızca çirkin ad değil, kırık görsel demekti: `%d0%ba.jpg` adlı dosyaya tarayıcı ulaşamıyor (404). Imagick ise `%d0`'u sıra numarası sandığı için alt boyutları hiç yazmamış. Güncelleme sonrası `erdo_upgrade_task` bu görselleri onarıyor.
+- Elementor gibi JSON içinde `\u043a…` ile yazılmış Latin dışı URL'ler "kullanılmıyor" sayılıyordu (veri güvenliği).
+- "EXIF temizle" animasyonlu GIF orijinallerini yeniden yazıyordu; artık hiçbir dosya yeniden kodlanmıyor.
+- C5: `gpt-5-mini` 11.12.2026'da kapandı, `gpt-4.1-mini` 14.01.2027'de kapanıyor.
+
 ### C. SEO puanı ve AI
 | # | Bulgu | Kanıt |
 |---|---|---|
@@ -52,7 +58,7 @@ Kanıt sütunu: **Ö** = çalıştırılıp ölçüldü, **K** = kod okumasıyla
 |---|---|---|
 | 1 | Teşhis | bu belge ✔ |
 | 2 | A1–A5, B1, D1, D4 + regresyon testleri (Docker kapsayıcılarında) | 3.0.1 (bölüm 1) ✔ |
-| 3 | B2–B11, C1–C5 + testler | 3.0.1 yayına hazır |
+| 3 | B2–B11, C1–C5 + testler | 3.0.1 yayına hazır ✔ |
 | 4 | E1 + E2: Medya Kütüphanesi, görsel bloğu, yayın öncesi kontrol | 3.1 |
 | 5 | E3, E5, E7 | 3.1 |
 | 6 | Mağaza: metin, ekran görüntüleri, banner. Görseller Claude in Chrome ile Gemini/Flow (Nano Banana) | 3.1 |

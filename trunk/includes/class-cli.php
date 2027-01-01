@@ -90,7 +90,7 @@ class ERDO_CLI {
         if ( $dry_run ) {
             WP_CLI::log( count( $ids ) . ' images would be converted.' );
             foreach ( $ids as $id ) {
-                WP_CLI::log( "  ID {$id}: " . basename( get_attached_file( $id ) ) );
+                WP_CLI::log( "  ID {$id}: " . wp_basename( get_attached_file( $id ) ) );
             }
             return;
         }
@@ -318,7 +318,7 @@ class ERDO_CLI {
             return;
         }
         $rows = array_map( function ( $id ) {
-            return array( 'id' => $id, 'file' => basename( (string) get_attached_file( $id ) ), 'attached_to' => (int) wp_get_post_parent_id( $id ) );
+            return array( 'id' => $id, 'file' => wp_basename( (string) get_attached_file( $id ) ), 'attached_to' => (int) wp_get_post_parent_id( $id ) );
         }, $ids );
         WP_CLI\Utils\format_items( $assoc['format'] ?? 'table', $rows, array( 'id', 'file', 'attached_to' ) );
         WP_CLI::log( count( $ids ) . ' unused images.' );
@@ -355,7 +355,7 @@ class ERDO_CLI {
             case 'list':
                 $rows = array_map( function ( $qid ) {
                     $d = get_post_meta( $qid, ERDO_Quarantine::META, true );
-                    return array( 'id' => $qid, 'file' => basename( (string) get_post_meta( $qid, '_wp_attached_file', true ) ), 'since' => human_time_diff( (int) ( $d['time'] ?? time() ) ), 'was_in_use' => empty( $d['in_use'] ) ? 'no' : 'yes' );
+                    return array( 'id' => $qid, 'file' => wp_basename( (string) get_post_meta( $qid, '_wp_attached_file', true ) ), 'since' => human_time_diff( (int) ( $d['time'] ?? time() ) ), 'was_in_use' => empty( $d['in_use'] ) ? 'no' : 'yes' );
                 }, ERDO_Quarantine::ids() );
                 WP_CLI\Utils\format_items( 'table', $rows, array( 'id', 'file', 'since', 'was_in_use' ) );
                 return;

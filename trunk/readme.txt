@@ -4,7 +4,7 @@ Tags: image seo, alt text, webp, avif, unused images
 Requires at least: 6.5
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 3.0.0
+Stable tag: 3.0.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -186,7 +186,20 @@ Suggestions are stored on your site and never applied automatically. Each one wa
 * FIXED: Images translated with WPML or Polylang share one file. Moving or renaming one language no longer breaks the others.
 * FIXED: The `<picture>` wrapper broke cropping in the core Gallery block and other layouts that size the image directly.
 * FIXED: Deleting the plugin also removed settings of other plugins whose options start with `erdo_`. It now removes only its own, on every site of a network.
+* FIXED: With "Clean file names" on, images with Cyrillic, Greek, Arabic, Chinese, Japanese and other non-Latin names were saved under names the browser could not load (404). Such names are now kept readable, can be renamed, and images already affected are repaired after the update, including their links.
+* FIXED: Images with non-Latin names used only inside page builder data could be seen as unused.
+* FIXED: "AVIF + WebP" threw away almost every AVIF copy because both formats used the same quality number. AVIF now has its own scale and is usually 10 to 40% smaller than the WebP. Images affected by this are offered for conversion once more.
+* FIXED: The quality setting and smart quality had no effect on AVIF and smart quality none at all with Imagick. Smart quality now compares samples of each image with the original.
+* FIXED: Animated GIFs were skipped in "AVIF + WebP" mode. They now become animated WebP (with Imagick).
+* FIXED: Photos that carry a rotation flag got sideways WebP copies. Such copies are removed after the update.
+* FIXED: "Remove camera data (EXIF)" left the data in every generated size and in the full-size original, and could break animated GIFs. It now cleans all files without re-encoding them, so quality, colours and orientation stay the same.
+* FIXED: One image that exceeded the memory or time limit could stop the conversion queue for good. It is now reported as an error and the rest continues.
+* FIXED: Alt text and file names in non-Latin scripts always scored badly, and sentences with repeated words like "the" or a mention of WhatsApp or a screenshot were reported as problems.
+* FIXED: AI suggestions failed in background and REST requests for images without a suitable size.
+* IMPROVED: New uploads no longer wait for the WebP/AVIF copies; they are made in the background right after the upload.
+* IMPROVED: AI suggestions prefer current models (Claude Haiku 5.5, Gemini 3.5 Flash-Lite, GPT-6 Luna).
 * IMPROVED: Renaming also updates links in excerpts, category descriptions, term fields and user profiles.
+* NEW: Icon, banner and screenshots.
 * Tested up to WordPress 7.2.
 
 = 3.0.0 =
@@ -278,6 +291,9 @@ This release rebuilds the plugin around safety and image SEO.
 * Security updates for official Plugin Check compatibility.
 
 == Upgrade Notice ==
+
+= 3.0.1 =
+Important fixes: bulk cleanup no longer touches images used in excerpts, categories or settings, non-Latin file names load again, and AVIF copies are really smaller. Recommended for everyone on 3.0.0.
 
 = 3.0.0 =
 Major rebuild: originals are never changed again, unused images go to a reversible quarantine, and there is a new 0-100 SEO score and AI alt text. If 2.x converted your images, use the "Repair now" notice after updating.

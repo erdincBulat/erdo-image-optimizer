@@ -17,7 +17,7 @@ foreach ( $data['checklist'] as $erdo_item ) {
 $erdo_score     = (int) ( $data['score'] ?? 0 );
 $erdo_cat       = ( isset( $data['is_used'] ) && false === $data['is_used'] ) ? 'gray' : $data['status'];
 $erdo_file      = (string) get_attached_file( $id );
-$erdo_stem      = pathinfo( $erdo_file, PATHINFO_FILENAME );
+$erdo_stem      = ERDO_References::stem( $erdo_file );
 $erdo_ext       = pathinfo( $erdo_file, PATHINFO_EXTENSION );
 $erdo_meta      = wp_get_attachment_metadata( $id );
 $erdo_mime      = get_post_mime_type( $id );
