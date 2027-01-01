@@ -33,7 +33,7 @@ This is a plain, dependency-free PHP/JS/CSS codebase — no build step, no Compo
 - **File operations** go through `ERDO_References::in_uploads()`, and URL rewrites through `ERDO_References::replace()`, never raw SQL `REPLACE()`.
 - **AJAX handlers**: every `wp_ajax_erdo_*` handler in `includes/class-admin-page.php` calls `check_ajax_referer( 'erdo_nonce', ... )` and `verify_capability()` individually inside the method body (not through a shared dispatcher) — keep that pattern for any new handler.
 - **JS/CSS**: hand-written jQuery, no transpilation — edit `assets/js/admin.js` and `assets/css/admin.css` directly. User-facing JS text goes through `t('…')` and must be added to `ERDO_Admin_Page::js_strings()`.
-- **Tests**: `tests/run.ps1` runs the behavioural suites in a local WordPress site; `tests/docker/matrix.ps1` covers PHP 7.4–8.3, Apache, nginx and multisite. See [tests/README.md](../tests/README.md).
+- **Tests**: `tests/run.ps1` runs the behavioural suites in a local WordPress site; `tests/docker/matrix.ps1` covers PHP 7.4–8.3, Apache, nginx and multisite; `tests/docker/dev.ps1` starts one site you can open in a browser. See [tests/README.md](../tests/README.md).
 
 ## Security issues
 
