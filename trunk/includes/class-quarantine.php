@@ -62,6 +62,11 @@ class ERDO_Quarantine {
             return new WP_Error( 'already', __( 'Already in quarantine.', 'erdo-image-optimizer' ) );
         }
 
+        // WPML / Polylang: dosya başka bir dildeki kayıtla ortak; taşınırsa o da kırılır.
+        if ( ERDO_Usage::shared_ids( array( $attachment_id ) ) ) {
+            return new WP_Error( 'shared', __( 'Another library item (for example a translation) uses the same file, so it cannot be moved.', 'erdo-image-optimizer' ) );
+        }
+
         $in_use = false;
         if ( ERDO_Usage::is_ready() ) {
             $in_use = ERDO_Usage::is_used( $attachment_id );
@@ -178,14 +183,44 @@ class ERDO_Quarantine {
     /** "N gün sonra kalıcı sil" ayarı (varsayılan kapalı). */
     public static function purge_expired() {
         $days = (int) get_option( 'erdo_quarantine_days', 0 );
-        if ( $days <= 0 ) {
+        if ( $days <= 0 || ! ERDO_Usage::is_ready() ) {
             return;
         }
+        self::restore_in_use(); // arada kullanılmaya başlanmış görsel silinmez
         foreach ( self::ids() as $id ) {
             $data = get_post_meta( $id, self::META, true );
             if ( is_array( $data ) && $data['time'] < time() - $days * DAY_IN_SECONDS ) {
                 self::purge( $id );
             }
+        }
+    }
+
+    /**
+     * "Kullanılmıyor" diye taşınmış ama indekse göre kullanılan görselleri geri koyar.
+     * Kullanıcının kullanımda olduğunu bilerek taşıdıklarına (in_use) dokunmaz.
+     * Döner: geri konan görsel sayısı.
+     */
+    public static function restore_in_use() {
+        $ids = array_filter( self::ids(), function ( $id ) {
+            $data = get_post_meta( $id, self::META, true );
+            return is_array( $data ) && empty( $data['in_use'] );
+        } );
+        $n = 0;
+        foreach ( $ids ? array_keys( array_filter( ERDO_Usage::bulk_used( $ids ) ) ) : array() as $id ) {
+            $n += true === self::restore( $id ) ? 1 : 0;
+        }
+        return $n;
+    }
+
+    /** İndeks yeniden kurulunca: 3.0.0'ın kaçırdığı kullanımlar yüzünden taşınmış görseller bir kez denetlenir. */
+    public static function after_index_ready() {
+        if ( ! get_option( 'erdo_recheck_quarantine' ) ) {
+            return;
+        }
+        delete_option( 'erdo_recheck_quarantine' );
+        $n = self::restore_in_use();
+        if ( $n ) {
+            update_option( 'erdo_restored_notice', $n, false );
         }
     }
 

@@ -2,7 +2,7 @@
 Contributors: erdincbulat
 Tags: image seo, alt text, webp, avif, unused images
 Requires at least: 6.5
-Tested up to: 7.1
+Tested up to: 7.2
 Requires PHP: 7.4
 Stable tag: 3.0.0
 License: GPLv2 or later
@@ -42,7 +42,8 @@ Nothing is changed without a preview, and almost everything can be undone.
 
 = Unused media cleanup with quarantine =
 
-* A usage index records where each image is used: post content, featured images, galleries, page builder data, custom fields (including ACF), WooCommerce product galleries, theme settings such as the logo and site icon, widgets and term images.
+* A usage index records where each image is used: post content and excerpts (WooCommerce short descriptions), featured images, galleries, page builder data, custom fields (including ACF fields and options pages), WooCommerce product galleries, theme and plugin settings such as the logo, site icon and placeholder image, widgets, category images and descriptions, and user profiles.
+* Translated copies of an image that share one file (WPML, Polylang) are treated as one: the file is never moved while another language uses it.
 * The detail panel shows every place an image is used, with links.
 * Unused images go to a quarantine instead of being deleted. Their files move to a folder with an unguessable name inside uploads, and the image disappears from the media library until you restore it with one click.
 * Before an image is moved in bulk, the plugin checks again whether its file name still appears anywhere on the site and skips it if it does.
@@ -178,6 +179,15 @@ Suggestions are stored on your site and never applied automatically. Each one wa
 8. First-run setup: server test and recommended settings.
 
 == Changelog ==
+
+= 3.0.1 =
+* FIXED: Bulk cleanup could move images that are in use to the quarantine when they appear only in an excerpt (WooCommerce short description), a category description, a setting or ACF options page that stores just the image ID, or a user profile. The usage index now covers all of these, and file names are also looked up in comments and common slider plugins before an image is moved.
+* FIXED: After the update, the quarantine is checked once and images that turn out to be in use are put back automatically.
+* FIXED: Images translated with WPML or Polylang share one file. Moving or renaming one language no longer breaks the others.
+* FIXED: The `<picture>` wrapper broke cropping in the core Gallery block and other layouts that size the image directly.
+* FIXED: Deleting the plugin also removed settings of other plugins whose options start with `erdo_`. It now removes only its own, on every site of a network.
+* IMPROVED: Renaming also updates links in excerpts, category descriptions, term fields and user profiles.
+* Tested up to WordPress 7.2.
 
 = 3.0.0 =
 This release rebuilds the plugin around safety and image SEO.

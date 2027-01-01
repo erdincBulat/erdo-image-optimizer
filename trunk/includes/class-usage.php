@@ -6,9 +6,9 @@ if ( ! defined( 'ABSPATH' ) ) { exit; }
  *
  * "Bu görsel sitede nerede kullanılıyor?" sorusunun tek kaynağı. Her satır
  * bir (görsel ↔ kaynak) ilişkisidir; kaynak bir yazı (içerik / meta / öne
- * çıkan görsel / [gallery] çocuğu), bir seçenek (theme_mods, widget'lar,
- * site ikonu/logosu…) ya da bir terim meta'sıdır (ör. WooCommerce kategori
- * görseli). Görsel kimliği (ID) saklandığı için dosya yeniden adlandırılsa
+ * çıkan görsel / özet / [gallery] çocuğu), bir seçenek (theme_mods, widget'lar,
+ * site ikonu/logosu, ACF seçenek sayfası…), bir terim (meta ya da açıklama, ör.
+ * WooCommerce kategori görseli) ya da bir kullanıcı meta'sıdır (profil görseli). Görsel kimliği (ID) saklandığı için dosya yeniden adlandırılsa
  * da satırlar geçerli kalır.
  *
  * Güncelleme: içerik/meta/seçenek/terim değişince kaynak kuyruğa alınır,
@@ -26,10 +26,30 @@ class ERDO_Usage {
     /** Yapılandırılmış verideki (blok attr, JSON, serileştirilmiş) görsel ID taşıyan anahtarlar. */
     const ID_KEYS = array( 'id', 'ids', 'image', 'imageid', 'image_id', 'images', 'attachment', 'attachmentid', 'attachment_id', 'mediaid', 'media_id', 'customlogo', 'custom_logo', 'site_logo', 'sitelogo', 'site_icon', 'logo', 'thumbnail_id', 'thumbnailid', 'background_image_id', 'backgroundimageid', 'gallery', 'featuredimage', 'featured_image' );
 
+    /** Bir görseli anlatan anahtar parçaları ("logo_id", "banner_image", "profile_photo"…), bkz. is_image_key(). */
+    const IMAGE_WORDS = array( 'image', 'img', 'photo', 'picture', 'logo', 'icon', 'thumb', 'banner', 'avatar', 'background', 'cover', 'gallery', 'attachment', 'media' );
+
+    /** Kullanıcı meta'sında izlenmeyen, sık yazılan anahtarlar. */
+    const IGNORED_USER_META = array( 'session_tokens', 'wc_last_active', 'last_update', '_woocommerce_tracks_anon_id' );
+
+    /**
+     * Slayt eklentilerinin kendi tabloları (önek olmadan) → metin sütunları. İndekslenmez;
+     * yalnızca toplu karantinadan önceki dosya adı aramasında bakılır.
+     */
+    const EXTRA_TABLES = array(
+        'nextend2_smartslider3_slides' => array( 'slide', 'params', 'thumbnail' ),
+        'revslider_slides'             => array( 'params', 'layers' ),
+        'revslider_static_slides'      => array( 'params', 'layers' ),
+        'revslider_sliders'            => array( 'params' ),
+        'layerslider'                  => array( 'data' ),
+        'masterslider_sliders'         => array( 'params' ),
+    );
+
     /** İndekslenmeyen meta anahtarları (WordPress iç verisi). */
     const IGNORED_META = array( '_edit_lock', '_edit_last', '_wp_old_slug', '_wp_old_date', '_wp_trash_meta_status', '_wp_trash_meta_time', '_wp_desired_post_slug', '_encloseme', '_pingme', '_wp_page_template' );
 
-    private static $pending = array( 'post' => array(), 'option' => array(), 'term' => array() );
+    private static $pending = self::NO_PENDING;
+    const NO_PENDING = array( 'post' => array(), 'option' => array(), 'term' => array(), 'user' => array() );
     private static $map     = null;   // tam kurulum sırasında: göreli yol → attachment ID
     private static $resolved = array();
 
@@ -73,13 +93,19 @@ class ERDO_Usage {
         add_action( 'updated_post_meta',    array( __CLASS__, 'on_post_meta' ), 10, 3 );
         add_action( 'deleted_post_meta',    array( __CLASS__, 'on_post_meta' ), 10, 3 );
         add_action( 'deleted_post',         array( __CLASS__, 'on_post_deleted' ), 10, 2 );
-        add_action( 'added_option',         array( __CLASS__, 'on_option' ), 10, 1 );
-        add_action( 'updated_option',       array( __CLASS__, 'on_option' ), 10, 1 );
+        add_action( 'added_option',         array( __CLASS__, 'on_option' ), 10, 2 );
+        add_action( 'updated_option',       array( __CLASS__, 'on_option' ), 10, 3 );
         add_action( 'deleted_option',       array( __CLASS__, 'on_option_deleted' ), 10, 1 );
         add_action( 'added_term_meta',      array( __CLASS__, 'on_term_meta' ), 10, 2 );
         add_action( 'updated_term_meta',    array( __CLASS__, 'on_term_meta' ), 10, 2 );
         add_action( 'deleted_term_meta',    array( __CLASS__, 'on_term_meta' ), 10, 2 );
+        add_action( 'created_term',         array( __CLASS__, 'on_term_saved' ), 10, 1 );
+        add_action( 'edited_term',          array( __CLASS__, 'on_term_saved' ), 10, 1 );
         add_action( 'delete_term',          array( __CLASS__, 'on_term_deleted' ), 10, 1 );
+        add_action( 'added_user_meta',      array( __CLASS__, 'on_user_meta' ), 10, 3 );
+        add_action( 'updated_user_meta',    array( __CLASS__, 'on_user_meta' ), 10, 3 );
+        add_action( 'deleted_user_meta',    array( __CLASS__, 'on_user_meta' ), 10, 3 );
+        add_action( 'deleted_user',         array( __CLASS__, 'on_user_deleted' ), 10, 1 );
         add_action( 'shutdown',             array( __CLASS__, 'flush' ) );
         add_action( self::CRON_HOOK,        array( __CLASS__, 'cron_build' ) );
     }
@@ -127,15 +153,26 @@ class ERDO_Usage {
         self::invalidate( array_map( 'intval', $old ) );
     }
 
-    public static function on_option( $option ) {
-        if ( self::is_relevant_option( $option ) ) {
+    /** $a / $b: eski ve yeni değer (added_option yalnızca yeniyi verir). Eski değer görsel içeriyorsa da satırlar tazelenmeli. */
+    public static function on_option( $option, $a = null, $b = null ) {
+        if ( self::is_ignored_option( $option ) ) {
+            return;
+        }
+        // ACF, "options_x" değerinden sonra "_options_x" = "field_…" referansını yazar.
+        foreach ( array( $a, $b ) as $v ) {
+            if ( '_' === $option[0] && is_string( $v ) && 0 === strpos( $v, 'field_' ) ) {
+                self::$pending['option'][ substr( $option, 1 ) ] = true;
+                return;
+            }
+        }
+        if ( self::is_relevant_option( $option, $a ) || self::is_relevant_option( $option, $b ) ) {
             self::$pending['option'][ $option ] = true;
         }
     }
 
     /** Silinen seçenek: değeri artık okunamaz, satırları her durumda temizlenmeli. */
     public static function on_option_deleted( $option ) {
-        if ( 0 !== strpos( $option, '_transient' ) && 0 !== strpos( $option, '_site_transient' ) && 0 !== strpos( $option, 'erdo_' ) ) {
+        if ( ! self::is_ignored_option( $option ) ) {
             self::$pending['option'][ $option ] = true;
         }
     }
@@ -149,33 +186,77 @@ class ERDO_Usage {
         self::write_rows( 'term', (int) $term_id, null, array() );
     }
 
-    private static function is_relevant_option( $name ) {
-        if ( 0 === strpos( $name, '_transient' ) || 0 === strpos( $name, '_site_transient' ) || 0 === strpos( $name, 'erdo_' ) || 'cron' === $name || 'rewrite_rules' === $name ) {
-            return false;
+    /** Terim açıklaması da görsel içerebilir (kategori açıklaması düzenleyicileri). */
+    public static function on_term_saved( $term_id ) {
+        self::$pending['term'][ (int) $term_id ] = true;
+    }
+
+    public static function on_user_meta( $meta_ids, $user_id, $meta_key ) {
+        if ( ! self::is_ignored_user_meta( $meta_key ) ) {
+            self::$pending['user'][ (int) $user_id ] = true;
         }
-        if ( in_array( $name, array( 'site_icon', 'site_logo', 'sidebars_widgets' ), true ) || 0 === strpos( $name, 'theme_mods_' ) || 0 === strpos( $name, 'widget_' ) ) {
-            return true;
-        }
-        // Diğer seçenekler: değer uploads yolu içeriyorsa (sayfa oluşturucu global ayarları vb.).
-        $value = get_option( $name );
-        if ( null === $value || false === $value || is_scalar( $value ) && ! is_string( $value ) ) {
-            return false;
-        }
+    }
+
+    public static function on_user_deleted( $user_id ) {
+        unset( self::$pending['user'][ (int) $user_id ] );
+        self::invalidate( self::write_rows( 'user', (int) $user_id, null, array() ) );
+    }
+
+    private static function is_ignored_user_meta( $key ) {
+        return in_array( $key, self::IGNORED_USER_META, true )
+            || preg_match( '/(capabilities|user_level|user-settings|user-settings-time|_persistent_cart_.*|closedpostboxes_.*|metaboxhidden_.*|meta-box-order_.*|persisted_preferences)$/', (string) $key );
+    }
+
+    private static function is_ignored_option( $name ) {
+        $name = (string) $name;
+        return '' === $name || 0 === strpos( $name, '_transient' ) || 0 === strpos( $name, '_site_transient' ) || 0 === strpos( $name, 'erdo_' )
+            || in_array( $name, array( 'cron', 'rewrite_rules', 'active_plugins', 'recently_activated' ), true );
+    }
+
+    /** Değerin her yerindeki genel "id" anahtarlarına da güvenilen seçenekler (tema ayarları, widget'lar). */
+    private static function is_media_option( $name ) {
+        return in_array( $name, array( 'site_icon', 'site_logo', 'sidebars_widgets' ), true ) || 0 === strpos( $name, 'theme_mods_' ) || 0 === strpos( $name, 'widget_' );
+    }
+
+    private static function has_uploads_url( $value ) {
         $flat = is_string( $value ) ? $value : maybe_serialize( $value );
-        return false !== strpos( str_replace( '\\/', '/', $flat ), ERDO_References::uploads_path() );
+        return is_string( $flat ) && false !== strpos( str_replace( '\\/', '/', $flat ), ERDO_References::uploads_path() );
+    }
+
+    private static function is_relevant_option( $name, $value ) {
+        if ( null === $value || is_bool( $value ) ) {
+            return false;
+        }
+        return self::is_media_option( $name ) || self::has_uploads_url( $value ) || self::ids_in_option( $name, $value );
+    }
+
+    /**
+     * Bir seçeneğin gösterdiği görseller. Uploads URL'si içermeyen seçeneklerde yalnızca
+     * adı bir görseli anlatan anahtarlara bakılır: genel bir "id" başka bir şey olabilir.
+     */
+    private static function ids_in_option( $name, $value ) {
+        $list = self::id_list( $value );
+        if ( $list ) {
+            $ref = '_' === $name[0] ? '' : get_option( '_' . $name, '' ); // ACF seçenek sayfası: "_options_x" = "field_…"
+            return self::is_image_key( $name ) || ( is_string( $ref ) && 0 === strpos( $ref, 'field_' ) ) ? $list : array();
+        }
+        if ( self::is_media_option( $name ) || self::has_uploads_url( $value ) ) {
+            return self::ids_in_data( $value );
+        }
+        return is_array( $value ) || is_object( $value ) ? self::ids_in_structure( $value, false ) : array();
     }
 
     /** Kuyruktaki kaynakları indeksler. Sorgulardan önce ve istek sonunda çağrılır. */
     public static function flush() {
-        if ( empty( self::$pending['post'] ) && empty( self::$pending['option'] ) && empty( self::$pending['term'] ) ) {
+        if ( ! array_filter( self::$pending ) ) {
             return;
         }
         if ( 'empty' === self::state()['status'] ) {
-            self::$pending = array( 'post' => array(), 'option' => array(), 'term' => array() );
+            self::$pending = self::NO_PENDING;
             return; // Henüz kurulmadı — tam kurulum hepsini toplayacak.
         }
         $pending       = self::$pending;
-        self::$pending = array( 'post' => array(), 'option' => array(), 'term' => array() );
+        self::$pending = self::NO_PENDING;
 
         $changed = array();
         foreach ( array_keys( $pending['post'] ) as $id ) {
@@ -186,6 +267,9 @@ class ERDO_Usage {
         }
         foreach ( array_keys( $pending['term'] ) as $id ) {
             $changed = array_merge( $changed, self::index_term( $id ) );
+        }
+        foreach ( array_keys( $pending['user'] ) as $id ) {
+            $changed = array_merge( $changed, self::index_user( $id ) );
         }
         self::invalidate( $changed );
     }
@@ -220,6 +304,9 @@ class ERDO_Usage {
         foreach ( self::ids_in_text( $post->post_content ) as $id ) {
             $refs[] = array( $id, 'content' );
         }
+        foreach ( self::ids_in_text( $post->post_excerpt ) as $id ) { // WooCommerce kısa açıklaması
+            $refs[] = array( $id, 'excerpt' );
+        }
 
         // [gallery] (ids/include olmadan) yazıya ekli görselleri gösterir.
         if ( preg_match_all( '/\[gallery\b([^\]]*)\]/i', $post->post_content, $g ) ) {
@@ -251,19 +338,23 @@ class ERDO_Usage {
         $value = get_option( $name, null );
         $refs  = array();
         if ( null !== $value ) {
-            if ( in_array( $name, array( 'site_icon', 'site_logo' ), true ) && is_numeric( $value ) ) {
-                $refs[] = array( (int) $value, $name );
-            } else {
-                foreach ( self::ids_in_data( $value ) as $id ) {
-                    $refs[] = array( $id, $name );
-                }
+            foreach ( self::ids_in_option( $name, $value ) as $id ) {
+                $refs[] = array( $id, $name );
             }
         }
         return self::write_rows( 'option', 0, $name, $refs );
     }
 
     public static function index_term( $term_id ) {
+        global $wpdb;
         $refs = array();
+        // Doğrudan okunur: taksonomisi bu istekte kayıtlı olmayan terimi get_term() vermez.
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+        foreach ( $wpdb->get_col( $wpdb->prepare( "SELECT description FROM {$wpdb->term_taxonomy} WHERE term_id = %d", $term_id ) ) as $text ) {
+            foreach ( self::ids_in_text( $text ) as $id ) {
+                $refs[] = array( $id, 'description' );
+            }
+        }
         $meta = get_term_meta( $term_id );
         foreach ( (array) $meta as $key => $values ) {
             foreach ( $values as $raw ) {
@@ -273,6 +364,26 @@ class ERDO_Usage {
             }
         }
         return self::write_rows( 'term', (int) $term_id, null, $refs );
+    }
+
+    /** Profil görselleri: URL, kimlik (adı görseli anlatan anahtar) ya da ACF kullanıcı alanı. */
+    public static function index_user( $user_id ) {
+        $refs = array();
+        $meta = get_user_meta( $user_id );
+        foreach ( (array) $meta as $key => $values ) {
+            if ( self::is_ignored_user_meta( $key ) ) {
+                continue;
+            }
+            foreach ( $values as $raw ) {
+                $acf = isset( $meta[ '_' . $key ][0] ) && 0 === strpos( (string) $meta[ '_' . $key ][0], 'field_' );
+                if ( $acf || self::is_image_key( $key ) || self::has_uploads_url( $raw ) ) {
+                    foreach ( self::ids_in_meta( $key, $raw, $meta ) as $id ) {
+                        $refs[] = array( $id, $key );
+                    }
+                }
+            }
+        }
+        return self::write_rows( 'user', (int) $user_id, null, $refs );
     }
 
     /**
@@ -403,6 +514,12 @@ class ERDO_Usage {
                 return array_map( 'intval', $list );
             }
         }
+        if ( self::is_image_key( $key ) ) {
+            $list = self::id_list( is_serialized( $raw ) ? self::safe_unserialize( $raw ) : $raw );
+            if ( $list ) {
+                return $list;
+            }
+        }
 
         return self::ids_in_data( is_serialized( $raw ) ? self::safe_unserialize( $raw ) : $raw );
     }
@@ -440,28 +557,47 @@ class ERDO_Usage {
         return $ids;
     }
 
-    /** Yapıdaki ID_KEYS anahtarlarının sayısal değerleri (iç içe, nesneler dahil). */
-    private static function ids_in_structure( $data ) {
+    /**
+     * Yapıdaki görsel anahtarlarının sayısal değerleri (iç içe, nesneler dahil).
+     * $generic false ise "id", "ids" gibi genel anahtarlar atlanır.
+     */
+    private static function ids_in_structure( $data, $generic = true ) {
         $ids = array();
         if ( is_object( $data ) ) {
             $data = get_object_vars( $data );
         }
         foreach ( (array) $data as $k => $v ) {
-            $norm = is_string( $k ) ? strtolower( $k ) : '';
-            if ( '' !== $norm && in_array( $norm, self::ID_KEYS, true ) ) {
-                if ( is_numeric( $v ) ) {
-                    $ids[] = (int) $v;
-                } elseif ( is_string( $v ) && preg_match( '/^\d+(,\s*\d+)*$/', $v ) ) {
-                    $ids = array_merge( $ids, array_map( 'intval', explode( ',', $v ) ) );
-                } elseif ( is_array( $v ) && $v && array_filter( $v, 'is_numeric' ) === $v ) {
-                    $ids = array_merge( $ids, array_map( 'intval', $v ) );
-                }
+            $list = is_string( $k ) ? self::id_list( $v ) : array();
+            if ( $list && ( ( $generic && in_array( strtolower( $k ), self::ID_KEYS, true ) ) || self::is_image_key( $k ) ) ) {
+                $ids = array_merge( $ids, $list );
             }
             if ( is_array( $v ) || is_object( $v ) ) {
-                $ids = array_merge( $ids, self::ids_in_structure( $v ) );
+                $ids = array_merge( $ids, self::ids_in_structure( $v, $generic ) );
             }
         }
         return $ids;
+    }
+
+    /** 12, "12", "12,15" ya da array( 12, "15" ) → kimlikler; başka bir şeyse boş. */
+    private static function id_list( $v ) {
+        if ( is_int( $v ) || ( is_string( $v ) && preg_match( '/^\d+(\s*,\s*\d+)*$/', $v ) ) ) {
+            return array_values( array_filter( array_map( 'intval', explode( ',', (string) $v ) ) ) );
+        }
+        if ( is_array( $v ) && $v && array_filter( $v, 'is_numeric' ) === $v ) {
+            return array_values( array_filter( array_map( 'intval', $v ) ) );
+        }
+        return array();
+    }
+
+    /**
+     * Anahtar bir görseli mi anlatıyor? Öyleyse sayısal değeri görsel kimliği sayılır
+     * ("logo_id", "profilePhoto"); ölçü ve görünüm ayarları ("logo_width") hariç. Yanlış
+     * eşleşme yalnızca bir görseli fazladan "kullanılıyor" gösterir — güvenli taraf.
+     */
+    private static function is_image_key( $key ) {
+        $k = strtolower( preg_replace( '/([a-z0-9])([A-Z])/', '$1_$2', (string) $key ) );
+        return preg_match( '/' . implode( '|', self::IMAGE_WORDS ) . '|(^|[_-])bg([_-]|$)/', $k )
+            && ! preg_match( '/(^|[_-])(width|height|sizes?|count|columns?|rows?|quality|position|opacity|order|ratio|crop|style|repeat|scale|num|number|limit|per|page|pages|w|h|x|y|max|min|margin|padding|radius|top|left|right|bottom|delay|speed|duration|time|version|total|stats?|score|saved|bytes|processed|optimized|pending|remaining|index|enabled?|disabled?|show|hide)([_-]|$)/', $k );
     }
 
     private static function safe_unserialize( $raw ) {
@@ -619,34 +755,27 @@ class ERDO_Usage {
                     $state['cursor'] = (int) $id;
                 }
             } elseif ( 'options' === $state['stage'] ) {
-                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-                $names = $wpdb->get_col( $wpdb->prepare(
-                    "SELECT option_name FROM {$wpdb->options}
-                     WHERE option_name NOT LIKE %s AND option_name NOT LIKE %s AND option_name NOT LIKE %s
-                     AND ( option_name IN ('site_icon','site_logo') OR option_name LIKE %s OR option_name LIKE %s OR option_value LIKE %s OR option_value LIKE %s )",
-                    $wpdb->esc_like( '_transient' ) . '%',
-                    $wpdb->esc_like( '_site_transient' ) . '%',
-                    $wpdb->esc_like( 'erdo_' ) . '%',
-                    $wpdb->esc_like( 'theme_mods_' ) . '%',
-                    $wpdb->esc_like( 'widget_' ) . '%',
-                    '%' . $wpdb->esc_like( ERDO_References::uploads_path() ) . '%',
-                    '%' . $wpdb->esc_like( str_replace( '/', '\\/', ERDO_References::uploads_path() ) ) . '%'
-                ) );
-                foreach ( $names as $name ) {
+                foreach ( self::option_candidates() as $name ) {
                     self::index_option( $name );
                 }
-                $state['stage'] = 'terms';
-            } elseif ( 'terms' === $state['stage'] ) {
-                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-                $terms = $wpdb->get_col( $wpdb->prepare(
-                    "SELECT DISTINCT term_id FROM {$wpdb->termmeta} WHERE meta_key IN ('thumbnail_id','image','image_id') OR meta_value LIKE %s",
-                    '%' . $wpdb->esc_like( ERDO_References::uploads_path() ) . '%'
-                ) );
-                foreach ( $terms as $tid ) {
-                    self::index_term( (int) $tid );
+                $state['stage']  = 'terms';
+                $state['cursor'] = 0;
+            } else { // terms → users
+                $type = 'terms' === $state['stage'] ? 'term' : 'user';
+                $ids  = self::object_candidates( $type, (int) $state['cursor'] );
+                if ( $ids ) {
+                    update_meta_cache( $type, $ids );
+                    foreach ( $ids as $oid ) {
+                        'term' === $type ? self::index_term( $oid ) : self::index_user( $oid );
+                        $state['cursor'] = $oid;
+                    }
+                } elseif ( 'term' === $type ) {
+                    $state['stage']  = 'users';
+                    $state['cursor'] = 0;
+                } else {
+                    $state = array( 'status' => 'ready', 'stage' => 'done', 'cursor' => 0, 'built' => time() );
+                    break;
                 }
-                $state = array( 'status' => 'ready', 'stage' => 'done', 'cursor' => 0, 'built' => time() );
-                break;
             }
         }
 
@@ -655,8 +784,89 @@ class ERDO_Usage {
         if ( 'ready' === $state['status'] ) {
             wp_clear_scheduled_hook( self::CRON_HOOK );
             ERDO_Auditor::clear_all_cache();
+            ERDO_Quarantine::after_index_ready();
         }
         return self::progress( $state );
+    }
+
+    /** "%…%" kalıpları: düz ve JSON kaçışlı uploads yolu. */
+    private static function uploads_likes() {
+        global $wpdb;
+        $path = ERDO_References::uploads_path();
+        return array( '%' . $wpdb->esc_like( $path ) . '%', '%' . $wpdb->esc_like( str_replace( '/', '\\/', $path ) ) . '%' );
+    }
+
+    /** "$column LIKE %s OR …" ve değerleri: sütunda görseli anlatan bir kelime geçiyor mu. $column sabittir. */
+    private static function image_word_likes( $column ) {
+        $words = array_merge( self::IMAGE_WORDS, array( '_bg', 'bg_', '-bg' ) );
+        return array(
+            implode( ' OR ', array_fill( 0, count( $words ), "$column LIKE %s" ) ),
+            array_map( function ( $w ) {
+                global $wpdb;
+                return '%' . $wpdb->esc_like( $w ) . '%';
+            }, $words ),
+        );
+    }
+
+    /** Görsel gösterebilecek seçeneklerin adları (kesin karar index_option()'da). */
+    private static function option_candidates() {
+        global $wpdb;
+        list( $by_name, $name_args )   = self::image_word_likes( 'option_name' );
+        list( $by_value, $value_args ) = self::image_word_likes( 'option_value' );
+        // phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber, PluginCheck.Security.DirectDB.UnescapedDBParameter -- the LIKE lists are fixed column names with placeholders
+        $names = $wpdb->get_col( $wpdb->prepare(
+            "SELECT option_name FROM {$wpdb->options}
+             WHERE option_name LIKE %s OR option_name LIKE %s OR option_value LIKE %s OR option_value LIKE %s
+                OR $by_name OR ( ( option_value LIKE %s OR option_value LIKE %s ) AND ( $by_value ) )",
+            ...array_merge(
+                array( $wpdb->esc_like( 'theme_mods_' ) . '%', $wpdb->esc_like( 'widget_' ) . '%' ),
+                self::uploads_likes(),
+                $name_args,
+                array( 'a:%', 'O:%' ),
+                $value_args
+            )
+        ) );
+        $acf = $wpdb->get_col( $wpdb->prepare(
+            "SELECT option_name FROM {$wpdb->options} WHERE option_name LIKE %s AND option_value LIKE %s",
+            $wpdb->esc_like( '_' ) . '%',
+            $wpdb->esc_like( 'field_' ) . '%'
+        ) );
+        // phpcs:enable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber, PluginCheck.Security.DirectDB.UnescapedDBParameter
+        foreach ( $acf as $ref ) {
+            $names[] = substr( $ref, 1 );
+        }
+        return array_filter( array_unique( $names ), function ( $n ) {
+            return ! self::is_ignored_option( $n );
+        } );
+    }
+
+    /** Meta'sında (terimlerde açıklamasında da) görsel olabilecek sonraki terim / kullanıcı kimlikleri. */
+    private static function object_candidates( $type, $after ) {
+        global $wpdb;
+        $term  = 'term' === $type;
+        $table = $term ? $wpdb->termmeta : $wpdb->usermeta;
+        $col   = $term ? 'term_id' : 'user_id';
+        list( $by_key, $key_args ) = self::image_word_likes( 'meta_key' );
+        $likes = self::uploads_likes();
+        // phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber, WordPress.DB.SlowDBQuery, PluginCheck.Security.DirectDB.UnescapedDBParameter -- table and column names are fixed above
+        $ids = $wpdb->get_col( $wpdb->prepare(
+            "SELECT DISTINCT $col FROM $table WHERE $col > %d
+             AND ( meta_value LIKE %s OR meta_value LIKE %s OR ( meta_key LIKE %s AND meta_value LIKE %s ) OR $by_key )
+             ORDER BY $col LIMIT %d",
+            ...array_merge( array( $after ), $likes, array( $wpdb->esc_like( '_' ) . '%', $wpdb->esc_like( 'field_' ) . '%' ), $key_args, array( self::BATCH ) )
+        ) );
+        if ( $term ) {
+            $ids = array_merge( $ids, $wpdb->get_col( $wpdb->prepare(
+                "SELECT DISTINCT term_id FROM {$wpdb->term_taxonomy} WHERE term_id > %d
+                 AND ( description LIKE %s OR description LIKE %s OR description LIKE %s OR description LIKE %s )
+                 ORDER BY term_id LIMIT %d",
+                $after, $likes[0], $likes[1], '%wp-image-%', '%[gallery%', self::BATCH
+            ) ) );
+        }
+        // phpcs:enable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber, WordPress.DB.SlowDBQuery, PluginCheck.Security.DirectDB.UnescapedDBParameter
+        $ids = array_unique( array_map( 'intval', $ids ) );
+        sort( $ids );
+        return array_slice( $ids, 0, self::BATCH );
     }
 
     /** Senkron tam kurulum (CLI / testler). */
@@ -703,6 +913,63 @@ class ERDO_Usage {
         foreach ( $used as $id ) {
             $out[ (int) $id ] = true;
         }
+        return self::spread_to_shared( $out, 'rows_used' );
+    }
+
+    /** array( id ) → indekste satırı olanlar. */
+    private static function rows_used( array $ids ) {
+        global $wpdb;
+        $ph = implode( ',', array_fill( 0, count( $ids ), '%d' ) );
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare
+        return array_map( 'intval', $wpdb->get_col( $wpdb->prepare( "SELECT DISTINCT attachment_id FROM {$wpdb->erdo_usage} WHERE attachment_id IN ($ph)", ...$ids ) ) );
+    }
+
+    /**
+     * Aynı dosyayı gösteren başka attachment'lar: WPML ve Polylang her dil için ayrı bir
+     * kayıt açar, dosya tektir. Döner: array( id => diğer kimlikler ), yalnızca paylaşanlar.
+     */
+    public static function shared_ids( array $ids ) {
+        global $wpdb;
+        $ids = array_values( array_unique( array_map( 'intval', $ids ) ) );
+        $out = array();
+        foreach ( array_chunk( $ids, 500 ) as $chunk ) {
+            $ph = implode( ',', array_fill( 0, count( $chunk ), '%d' ) );
+            // phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.SlowDBQuery
+            $own = $wpdb->get_results( $wpdb->prepare( "SELECT post_id, meta_value FROM {$wpdb->postmeta} WHERE meta_key = '_wp_attached_file' AND meta_value <> '' AND post_id IN ($ph)", ...$chunk ) );
+            if ( ! $own ) {
+                continue;
+            }
+            $files = array_values( array_unique( wp_list_pluck( $own, 'meta_value' ) ) );
+            $fph   = implode( ',', array_fill( 0, count( $files ), '%s' ) );
+            $rows  = $wpdb->get_results( $wpdb->prepare( "SELECT post_id, meta_value FROM {$wpdb->postmeta} WHERE meta_key = '_wp_attached_file' AND meta_value IN ($fph)", ...$files ) );
+            // phpcs:enable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.SlowDBQuery
+            $by_file = array();
+            foreach ( $rows as $r ) {
+                $by_file[ $r->meta_value ][] = (int) $r->post_id;
+            }
+            foreach ( $own as $r ) {
+                $others = array_values( array_diff( $by_file[ $r->meta_value ] ?? array(), array( (int) $r->post_id ) ) );
+                if ( $others ) {
+                    $out[ (int) $r->post_id ] = $others;
+                }
+            }
+        }
+        return $out;
+    }
+
+    /** id => bool sonucunda, dosyasını paylaştığı kayıtlardan biri $lookup'tan geçen kimlikleri de true yapar. */
+    private static function spread_to_shared( array $out, $lookup ) {
+        $no = array_keys( $out, false, true );
+        $shared = $no ? self::shared_ids( $no ) : array();
+        if ( ! $shared ) {
+            return $out;
+        }
+        $hit = array_flip( self::$lookup( array_values( array_unique( array_merge( ...array_values( $shared ) ) ) ) ) );
+        foreach ( $shared as $id => $others ) {
+            if ( array_intersect_key( array_flip( $others ), $hit ) ) {
+                $out[ $id ] = true;
+            }
+        }
         return $out;
     }
 
@@ -713,11 +980,19 @@ class ERDO_Usage {
      * özel CSS (arka plan görselleri dizinlenmez) sayılmaz.
      */
     public static function bulk_indexable( array $ids ) {
-        global $wpdb;
         $ids = array_values( array_unique( array_map( 'intval', $ids ) ) );
         if ( ! $ids ) {
             return array();
         }
+        $out = array_fill_keys( $ids, false );
+        foreach ( self::rows_indexable( $ids ) as $id ) {
+            $out[ $id ] = true;
+        }
+        return self::spread_to_shared( $out, 'rows_indexable' );
+    }
+
+    private static function rows_indexable( array $ids ) {
+        global $wpdb;
         $types = array_values( array_diff( get_post_types( array( 'public' => true ) ), array( 'attachment' ) ) );
         $types = $types ? $types : array( 'post' );
         $ph    = implode( ',', array_fill( 0, count( $ids ), '%d' ) );
@@ -727,7 +1002,7 @@ class ERDO_Usage {
             "SELECT DISTINCT u.attachment_id FROM {$wpdb->erdo_usage} u
              LEFT JOIN {$wpdb->posts} p ON u.source_type = 'post' AND p.ID = u.source_id
              WHERE u.attachment_id IN ($ph)
-             AND ( u.source_type IN ('option','term')
+             AND ( u.source_type IN ('option','term','user')
                 OR ( p.post_status = 'publish' AND p.post_password = '' AND p.post_type IN ($tph)
                      AND NOT EXISTS ( SELECT 1 FROM {$wpdb->postmeta} n WHERE n.post_id = p.ID
                         AND ( ( n.meta_key = '_yoast_wpseo_meta-robots-noindex' AND n.meta_value = '1' )
@@ -735,11 +1010,7 @@ class ERDO_Usage {
             ...array_merge( $ids, $types, array( '%noindex%' ) )
         ) );
         // phpcs:enable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare
-        $out = array_fill_keys( $ids, false );
-        foreach ( $hits as $id ) {
-            $out[ (int) $id ] = true;
-        }
-        return $out;
+        return array_map( 'intval', $hits );
     }
 
     /** Hiçbir kaynakta geçmeyen, karantinada olmayan görseller. */
@@ -747,13 +1018,15 @@ class ERDO_Usage {
         global $wpdb;
         self::flush();
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-        return array_map( 'intval', $wpdb->get_col( $wpdb->prepare(
+        $ids = array_map( 'intval', $wpdb->get_col( $wpdb->prepare(
             "SELECT p.ID FROM {$wpdb->posts} p
              LEFT JOIN {$wpdb->erdo_usage} u ON u.attachment_id = p.ID
              WHERE p.post_type = 'attachment' AND p.post_status = 'inherit' AND p.post_mime_type LIKE %s
              AND u.id IS NULL ORDER BY p.ID",
             $wpdb->esc_like( 'image/' ) . '%'
         ) ) );
+        // Dosyasını başka bir kayıtla paylaşanlar taşınamaz (bkz. ERDO_Quarantine), listeye de girmez.
+        return array_values( array_diff( $ids, array_keys( self::shared_ids( $ids ) ) ) );
     }
 
     /**
@@ -788,7 +1061,10 @@ class ERDO_Usage {
         global $wpdb;
         self::flush();
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-        $rows = $wpdb->get_results( $wpdb->prepare( "SELECT source_type, source_id, source_key FROM {$wpdb->erdo_usage} WHERE attachment_id = %d ORDER BY source_type, source_id", $attachment_id ) );
+        $ids  = array_merge( array( (int) $attachment_id ), self::shared_ids( array( $attachment_id ) )[ (int) $attachment_id ] ?? array() );
+        $ph   = implode( ',', array_fill( 0, count( $ids ), '%d' ) );
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare
+        $rows = $wpdb->get_results( $wpdb->prepare( "SELECT DISTINCT source_type, source_id, source_key FROM {$wpdb->erdo_usage} WHERE attachment_id IN ($ph) ORDER BY source_type, source_id", ...$ids ) );
         $out  = array();
         foreach ( $rows as $r ) {
             $out[] = self::describe( $r->source_type, (int) $r->source_id, $r->source_key );
@@ -802,6 +1078,7 @@ class ERDO_Usage {
             $title = $post ? ( '' !== $post->post_title ? $post->post_title : '#' . $id ) : '#' . $id;
             $where = array(
                 'content'  => __( 'content', 'erdo-image-optimizer' ),
+                'excerpt'  => __( 'excerpt', 'erdo-image-optimizer' ),
                 'featured' => __( 'featured image', 'erdo-image-optimizer' ),
                 'gallery'  => __( 'gallery', 'erdo-image-optimizer' ),
             );
@@ -823,6 +1100,16 @@ class ERDO_Usage {
                 'key'   => $key,
                 'label' => sprintf( '%s: %s', __( 'Term', 'erdo-image-optimizer' ), $term && ! is_wp_error( $term ) ? $term->name : '#' . $id ),
                 'url'   => $term && ! is_wp_error( $term ) ? (string) get_edit_term_link( $term ) : '',
+            );
+        }
+        if ( 'user' === $type ) {
+            $user = get_userdata( $id );
+            return array(
+                'type'  => 'user',
+                'id'    => $id,
+                'key'   => $key,
+                'label' => sprintf( '%s: %s — %s', __( 'User profile', 'erdo-image-optimizer' ), $user ? $user->display_name : '#' . $id, $key ),
+                'url'   => $user ? (string) get_edit_user_link( $id ) : '',
             );
         }
         $labels = array(
@@ -858,11 +1145,44 @@ class ERDO_Usage {
         }
         $like = '%' . $wpdb->esc_like( $stem ) . '%';
         // phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-        $hit = $wpdb->get_var( $wpdb->prepare( "SELECT ID FROM {$wpdb->posts} WHERE post_type NOT IN ('attachment','revision') AND post_status <> 'auto-draft' AND post_content LIKE %s LIMIT 1", $like ) )
+        $hit = $wpdb->get_var( $wpdb->prepare( "SELECT ID FROM {$wpdb->posts} WHERE post_type NOT IN ('attachment','revision') AND post_status <> 'auto-draft' AND ( post_content LIKE %s OR post_excerpt LIKE %s ) LIMIT 1", $like, $like ) )
             || $wpdb->get_var( $wpdb->prepare( "SELECT m.meta_id FROM {$wpdb->postmeta} m INNER JOIN {$wpdb->posts} p ON p.ID = m.post_id AND p.post_type NOT IN ('attachment','revision') WHERE m.meta_value LIKE %s LIMIT 1", $like ) )
-            || self::name_in_options( $like );
+            || $wpdb->get_var( $wpdb->prepare( "SELECT term_taxonomy_id FROM {$wpdb->term_taxonomy} WHERE description LIKE %s LIMIT 1", $like ) )
+            || $wpdb->get_var( $wpdb->prepare( "SELECT meta_id FROM {$wpdb->termmeta} WHERE meta_value LIKE %s LIMIT 1", $like ) )
+            || $wpdb->get_var( $wpdb->prepare( "SELECT umeta_id FROM {$wpdb->usermeta} WHERE meta_value LIKE %s LIMIT 1", $like ) )
+            || $wpdb->get_var( $wpdb->prepare( "SELECT comment_ID FROM {$wpdb->comments} WHERE comment_content LIKE %s LIMIT 1", $like ) )
+            || $wpdb->get_var( $wpdb->prepare( "SELECT meta_id FROM {$wpdb->commentmeta} WHERE meta_value LIKE %s LIMIT 1", $like ) )
+            || self::name_in_options( $like )
+            || self::name_in_extra_tables( $like );
         // phpcs:enable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
         return (bool) $hit;
+    }
+
+    /** Slayt eklentilerinin kendi tablolarında dosya adı araması (yalnızca kurulu olanlar). */
+    private static function name_in_extra_tables( $like ) {
+        global $wpdb;
+        /**
+         * Filters the plugin tables searched for an image's file name before it is
+         * quarantined in bulk.
+         *
+         * @param array $extra Table name without prefix => text columns.
+         */
+        foreach ( (array) apply_filters( 'erdo_usage_extra_tables', self::EXTRA_TABLES ) as $name => $columns ) {
+            $table = $wpdb->prefix . preg_replace( '/[^a-z0-9_]/i', '', (string) $name );
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+            if ( ! $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->esc_like( $table ) ) ) ) {
+                continue;
+            }
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+            $have = $wpdb->get_col( $wpdb->prepare( 'SHOW COLUMNS FROM %i', $table ) );
+            foreach ( array_intersect( (array) $columns, $have ) as $column ) {
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+                if ( $wpdb->get_var( $wpdb->prepare( 'SELECT 1 FROM %i WHERE %i LIKE %s LIMIT 1', $table, $column, $like ) ) ) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     /**

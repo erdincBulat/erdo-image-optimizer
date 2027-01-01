@@ -47,6 +47,7 @@ class ERDO_Admin_Page {
         add_action( 'wp_ajax_erdo_setup_apply',       array( $this, 'ajax_setup_apply' ) );
         add_action( 'admin_notices',                  array( $this, 'migration_notice' ) );
         add_action( 'admin_notices',                  array( $this, 'upgrade_notice' ) );
+        add_action( 'admin_notices',                  array( $this, 'restored_notice' ) );
         add_action( 'wp_ajax_erdo_dismiss_upgrade',   array( $this, 'ajax_dismiss_upgrade' ) );
 
         add_action( 'wp_dashboard_setup', array( $this, 'register_dashboard_widget' ) );
@@ -1665,8 +1666,49 @@ class ERDO_Admin_Page {
     public function ajax_dismiss_upgrade() {
         check_ajax_referer( 'erdo_nonce', 'nonce' );
         $this->verify_capability();
-        delete_option( 'erdo_upgrade_notice' );
+        delete_option( isset( $_POST['what'] ) && 'restored' === $_POST['what'] ? 'erdo_restored_notice' : 'erdo_upgrade_notice' );
         wp_send_json_success();
+    }
+
+    /** 3.0.1 yükseltmesi: yanlışlıkla karantinaya alınmış görseller geri kondu. */
+    public function restored_notice() {
+        $n = (int) get_option( 'erdo_restored_notice', 0 );
+        if ( $n < 1 || ! current_user_can( 'manage_options' ) ) {
+            return;
+        }
+        $screen = get_current_screen();
+        if ( $screen && ! in_array( $screen->id, array( 'dashboard', 'plugins', 'upload', 'toplevel_page_erdo-image-optimizer' ), true ) ) {
+            return;
+        }
+        ?>
+        <div class="notice notice-success is-dismissible" id="erdo-restored-notice" data-nonce="<?php echo esc_attr( wp_create_nonce( 'erdo_nonce' ) ); ?>">
+            <p>
+                <strong>Erdo Image Optimizer:</strong>
+                <?php
+                echo esc_html( sprintf(
+                    /* translators: %d: number of images */
+                    _n(
+                        '%d image in quarantine turned out to be used on your site, so it was put back. Earlier versions did not look at excerpts, category descriptions, image IDs in settings and user profiles.',
+                        '%d images in quarantine turned out to be used on your site, so they were put back. Earlier versions did not look at excerpts, category descriptions, image IDs in settings and user profiles.',
+                        $n,
+                        'erdo-image-optimizer'
+                    ),
+                    $n
+                ) );
+                ?>
+            </p>
+        </div>
+        <script>
+        ( function () {
+            var box = document.getElementById( 'erdo-restored-notice' );
+            if ( ! box ) { return; }
+            box.addEventListener( 'click', function ( e ) {
+                if ( ! e.target.classList.contains( 'notice-dismiss' ) ) { return; }
+                fetch( ajaxurl, { method: 'POST', credentials: 'same-origin', body: new URLSearchParams( { action: 'erdo_dismiss_upgrade', what: 'restored', nonce: box.dataset.nonce } ) } );
+            } );
+        } )();
+        </script>
+        <?php
     }
 
     public function ajax_migrate_scan() {

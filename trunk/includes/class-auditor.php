@@ -603,6 +603,10 @@ class ERDO_Auditor {
         clearstatcache();
         $attach_data['filesize'] = file_exists( $file_path ) ? filesize( $file_path ) : 0;
         wp_update_attachment_metadata( $post_id, $attach_data );
+        foreach ( ERDO_Usage::shared_ids( array( $post_id ) )[ (int) $post_id ] ?? array() as $other ) {
+            wp_update_attachment_metadata( $other, $attach_data ); // aynı dosya, başka dil
+            self::clear_cache( $other );
+        }
 
         // Kaynak değişti — kardeşleri yeni boyutlara göre yeniden üret (eskiler mtime ile bayat sayılır).
         if ( $was_optimized ) {

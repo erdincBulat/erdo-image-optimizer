@@ -20,7 +20,7 @@ if ( ! defined( 'ABSPATH' ) ) { exit; }
  */
 class ERDO_Migration {
 
-    const DB_VERSION     = 6;
+    const DB_VERSION     = 7;
     const LEGACY_OPTION  = 'erdo_legacy_present';
     const LEGACY_MARKERS = array( '_erdo_savings_bytes', '_erdo_original_size', '_erdo_backup_path' );
 
@@ -72,6 +72,15 @@ class ERDO_Migration {
             if ( false !== get_option( 'erdo_quality' ) || $had_svg || $had_bunny ) {
                 update_option( 'erdo_upgrade_notice', array( 'svg' => $had_svg, 'bunny' => $had_bunny ), false );
             }
+        }
+
+        if ( $from >= 4 && $from < 7 ) {
+            // 3.0.1: indeks artık özetleri, terim açıklamalarını, yalnızca kimlik tutan ayarları ve
+            // kullanıcı meta'sını da kapsıyor. Yeniden kurulur, bitince karantina bir kez denetlenir.
+            if ( ERDO_Quarantine::ids() ) {
+                update_option( 'erdo_recheck_quarantine', 1, false );
+            }
+            ERDO_Usage::start_build();
         }
 
         update_option( 'erdo_db_version', self::DB_VERSION );

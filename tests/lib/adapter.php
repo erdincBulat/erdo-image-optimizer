@@ -360,3 +360,21 @@ function et_upload( $src, $name ) {
     }
     return $id;
 }
+
+/* --- 3.0.1 (PLAN-3.1) ---------------------------------------------- */
+
+/** Runs the upgrade routine as if the site came from database version $v. */
+function et_simulate_upgrade_from( $v ) {
+    update_option( 'erdo_db_version', $v );
+    ERDO_Migration::maybe_upgrade();
+}
+
+/** Daily "empty the quarantine after N days" job. */
+function et_purge_expired() {
+    ERDO_Quarantine::purge_expired();
+}
+
+/** Front-end markup for one <img>, as the <picture> delivery writes it. */
+function et_picture( $src, $id ) {
+    return ERDO_WebP_Server::picture_markup( '<img src="' . esc_url( $src ) . '" alt="">', $id );
+}

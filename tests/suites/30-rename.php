@@ -5,6 +5,7 @@
  * data, old URLs 301 to the new ones, and names can't escape the uploads dir.
  */
 
+et_index_rebuild(); // name suggestions use the page an image is on
 $m = et_fixtures();
 et_options( array( 'erdo_append_original_filename' => 0 ) );
 

@@ -67,6 +67,9 @@ class ERDO_Converter {
     }
 
     public static function on_delete_attachment( $post_id ) {
+        if ( ERDO_Usage::shared_ids( array( $post_id ) ) ) {
+            return; // dosya ve kopyaları başka bir dildeki kayıt tarafından kullanılıyor
+        }
         self::revert( $post_id );
         // 2.x'ten kalan eski .webp dosyaları (geçişte yerinde bırakılmıştı)
         foreach ( (array) get_post_meta( $post_id, '_erdo_legacy_files', true ) as $f ) {
@@ -274,9 +277,13 @@ class ERDO_Converter {
             }
         }
 
-        delete_post_meta( $attachment_id, self::META );
-        delete_post_meta( $attachment_id, self::SAVED_META );
-        ERDO_Auditor::clear_cache( $attachment_id );
+        // Aynı dosyayı gösteren kayıtlar (WPML / Polylang) silinmiş kopyaları "var" saymasın.
+        $shared = ERDO_Usage::shared_ids( array( $attachment_id ) )[ (int) $attachment_id ] ?? array();
+        foreach ( array_merge( array( (int) $attachment_id ), $shared ) as $id ) {
+            delete_post_meta( $id, self::META );
+            delete_post_meta( $id, self::SAVED_META );
+            ERDO_Auditor::clear_cache( $id );
+        }
         ERDO_Auditor::flush_usage_cache();
         return true;
     }

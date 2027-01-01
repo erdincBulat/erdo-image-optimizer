@@ -7,7 +7,8 @@ if ( ! defined( 'ABSPATH' ) ) { exit; }
  * Ham SQL REPLACE() serileştirilmiş veride uzunluk önekini bozar (s:42:"…"),
  * JSON'da kaçışlı "http:\/\/" biçimini kaçırır ve object cache'i bayat
  * bırakır. Bu sınıf:
- *   - post_content, postmeta ve options satırlarını PHP tarafında işler;
+ *   - post_content / post_excerpt, postmeta, terim açıklaması ve meta'sı, kullanıcı
+ *     meta'sı ve options satırlarını PHP tarafında işler;
  *   - serileştirilmiş değeri açıp içteki string'leri değiştirip yeniden serileştirir
  *     (iç içe serileştirme dahil);
  *   - "/" ve "\/" ayraçlı URL'lerin ikisini de bulur, kaçış biçimini korur;
@@ -24,26 +25,30 @@ class ERDO_References {
     /**
      * $map_fn( string $rel_path ): ?string — yeni göreli yol ya da değişmeyecekse null.
      * $needle — aday satırları daraltmak için LIKE araması (ör. dosya adı gövdesi).
-     * Döner: array( 'posts' => n, 'meta' => n, 'options' => n ) değişen satır sayısı.
+     * Döner: array( 'posts' => n, 'meta' => n, 'options' => n, 'terms' => n, 'users' => n ) değişen satır sayısı.
      */
     public static function replace( callable $map_fn, $needle, $dry_run = false ) {
         global $wpdb;
-        $count = array( 'posts' => 0, 'meta' => 0, 'options' => 0 );
+        $count = array( 'posts' => 0, 'meta' => 0, 'options' => 0, 'terms' => 0, 'users' => 0 );
         $like  = '%' . $wpdb->esc_like( $needle ) . '%';
 
         // phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
 
         // 1. İçerik — revizyonlar geçmiş kaydıdır, dokunulmaz.
         $rows = $wpdb->get_results( $wpdb->prepare(
-            "SELECT ID, post_content FROM {$wpdb->posts} WHERE post_type <> 'revision' AND post_content LIKE %s",
+            "SELECT ID, post_content, post_excerpt FROM {$wpdb->posts} WHERE post_type <> 'revision' AND ( post_content LIKE %s OR post_excerpt LIKE %s )",
+            $like,
             $like
         ) );
         foreach ( $rows as $row ) {
-            $new = self::replace_in_value( $row->post_content, $map_fn );
-            if ( $new !== $row->post_content ) {
+            $new = array(
+                'post_content' => self::replace_in_value( $row->post_content, $map_fn ),
+                'post_excerpt' => self::replace_in_value( $row->post_excerpt, $map_fn ),
+            );
+            if ( $new['post_content'] !== $row->post_content || $new['post_excerpt'] !== $row->post_excerpt ) {
                 $count['posts']++;
                 if ( ! $dry_run ) {
-                    $wpdb->update( $wpdb->posts, array( 'post_content' => $new ), array( 'ID' => $row->ID ) );
+                    $wpdb->update( $wpdb->posts, $new, array( 'ID' => $row->ID ) );
                     clean_post_cache( (int) $row->ID );
                 }
             }
@@ -88,9 +93,48 @@ class ERDO_References {
             }
         }
 
+        // 4. Terimler: açıklama ve meta
+        $rows = $wpdb->get_results( $wpdb->prepare( "SELECT term_taxonomy_id, term_id, taxonomy, description FROM {$wpdb->term_taxonomy} WHERE description LIKE %s", $like ) );
+        foreach ( $rows as $row ) {
+            $new = self::replace_in_value( $row->description, $map_fn );
+            if ( $new !== $row->description ) {
+                $count['terms']++;
+                if ( ! $dry_run ) {
+                    $wpdb->update( $wpdb->term_taxonomy, array( 'description' => $new ), array( 'term_taxonomy_id' => $row->term_taxonomy_id ) );
+                    clean_term_cache( (int) $row->term_id, $row->taxonomy, false );
+                }
+            }
+        }
+        $count['terms'] += self::replace_in_meta_table( 'term', $like, $map_fn, $dry_run );
+
+        // 5. Kullanıcı meta'sı (profil görselleri)
+        $count['users'] += self::replace_in_meta_table( 'user', $like, $map_fn, $dry_run );
+
         // phpcs:enable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
 
         return $count;
+    }
+
+    /** termmeta / usermeta satırları. Döner: değişen satır sayısı. */
+    private static function replace_in_meta_table( $type, $like, callable $map_fn, $dry_run ) {
+        global $wpdb;
+        $n     = 0;
+        $table = 'user' === $type ? $wpdb->usermeta : $wpdb->termmeta;
+        $pk    = 'user' === $type ? 'umeta_id' : 'meta_id';
+        // phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.SlowDBQuery
+        $rows = $wpdb->get_results( $wpdb->prepare( 'SELECT %i AS pk, %i AS object_id, meta_value FROM %i WHERE meta_value LIKE %s', $pk, $type . '_id', $table, $like ) );
+        foreach ( $rows as $row ) {
+            $new = self::replace_in_value( $row->meta_value, $map_fn );
+            if ( $new !== $row->meta_value ) {
+                $n++;
+                if ( ! $dry_run ) {
+                    $wpdb->update( $table, array( 'meta_value' => $new ), array( $pk => $row->pk ) );
+                    wp_cache_delete( (int) $row->object_id, $type . '_meta' );
+                }
+            }
+        }
+        // phpcs:enable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.SlowDBQuery
+        return $n;
     }
 
     /**

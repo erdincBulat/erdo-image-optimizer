@@ -90,11 +90,20 @@ function et_state_keys() {
     return array( 'theme_mods_' . get_stylesheet(), 'site_icon', 'site_logo', 'sidebars_widgets', 'widget_media_image', 'widget_block' );
 }
 
+/** Options of this plugin. Other Erdo plugins (erdo_client_preview_*, …) may share the site and change theirs meanwhile. */
+function et_plugin_option_names() {
+    global $wpdb;
+    // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+    return array_values( array_filter( $wpdb->get_col( "SELECT option_name FROM {$wpdb->options} WHERE option_name LIKE 'erdo\\_%'" ), function ( $o ) {
+        return ! preg_match( '/^erdo_(client_preview|craguard|draft_link)/', $o );
+    } ) );
+}
+
 function et_snapshot_state() {
     global $wpdb;
     $snap = array( 'erdo' => array(), 'site' => array() );
     // phpcs:ignore WordPress.DB.DirectDatabaseQuery
-    foreach ( $wpdb->get_col( "SELECT option_name FROM {$wpdb->options} WHERE option_name LIKE 'erdo\\_%'" ) as $name ) {
+    foreach ( et_plugin_option_names() as $name ) {
         $snap['erdo'][ $name ] = get_option( $name );
     }
     foreach ( et_state_keys() as $key ) {
@@ -106,7 +115,7 @@ function et_snapshot_state() {
 function et_restore_state( $snap ) {
     global $wpdb;
     // phpcs:ignore WordPress.DB.DirectDatabaseQuery
-    foreach ( $wpdb->get_col( "SELECT option_name FROM {$wpdb->options} WHERE option_name LIKE 'erdo\\_%'" ) as $name ) {
+    foreach ( et_plugin_option_names() as $name ) {
         if ( ! array_key_exists( $name, $snap['erdo'] ) ) {
             delete_option( $name );
         }

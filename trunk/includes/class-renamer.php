@@ -296,50 +296,54 @@ class ERDO_Renamer {
         foreach ( $plan['files'] as $old => $new ) {
             $by_base[ wp_basename( $old ) ] = wp_basename( $new );
         }
-        update_attached_file( $id, $plan['main_new'] );
+        // WPML / Polylang: aynı dosyayı gösteren diğer dil kayıtları da yeni ada geçer.
+        $shared = ERDO_Usage::shared_ids( array( $id ) )[ $id ] ?? array();
+        foreach ( array_merge( array( $id ), $shared ) as $rid ) {
+            update_attached_file( $rid, $plan['main_new'] );
 
-        $meta = wp_get_attachment_metadata( $id );
-        if ( is_array( $meta ) ) {
-            if ( ! empty( $meta['file'] ) ) {
-                $meta['file'] = _wp_relative_upload_path( $plan['main_new'] );
-            }
-            foreach ( (array) ( $meta['sizes'] ?? array() ) as $k => $s ) {
-                if ( isset( $s['file'], $by_base[ $s['file'] ] ) ) {
-                    $meta['sizes'][ $k ]['file'] = $by_base[ $s['file'] ];
+            $meta = wp_get_attachment_metadata( $rid );
+            if ( is_array( $meta ) ) {
+                if ( ! empty( $meta['file'] ) ) {
+                    $meta['file'] = _wp_relative_upload_path( $plan['main_new'] );
                 }
-            }
-            if ( ! empty( $meta['original_image'] ) && isset( $by_base[ $meta['original_image'] ] ) ) {
-                $meta['original_image'] = $by_base[ $meta['original_image'] ];
-            }
-            wp_update_attachment_metadata( $id, $meta );
-        }
-
-        $backup = get_post_meta( $id, '_wp_attachment_backup_sizes', true );
-        if ( is_array( $backup ) ) {
-            foreach ( $backup as $k => $s ) {
-                if ( isset( $s['file'], $by_base[ $s['file'] ] ) ) {
-                    $backup[ $k ]['file'] = $by_base[ $s['file'] ];
-                }
-            }
-            update_post_meta( $id, '_wp_attachment_backup_sizes', $backup );
-        }
-
-        $record = get_post_meta( $id, ERDO_Converter::META, true );
-        if ( is_array( $record ) ) {
-            foreach ( array( 'formats', 'larger' ) as $part ) {
-                foreach ( (array) ( $record[ $part ] ?? array() ) as $fmt => $list ) {
-                    $renamed = array();
-                    foreach ( (array) $list as $k => $v ) {
-                        if ( 'formats' === $part ) {
-                            $renamed[ $by_base[ $k ] ?? $k ] = $v;
-                        } else {
-                            $renamed[] = $by_base[ $v ] ?? $v;
-                        }
+                foreach ( (array) ( $meta['sizes'] ?? array() ) as $k => $s ) {
+                    if ( isset( $s['file'], $by_base[ $s['file'] ] ) ) {
+                        $meta['sizes'][ $k ]['file'] = $by_base[ $s['file'] ];
                     }
-                    $record[ $part ][ $fmt ] = $renamed;
                 }
+                if ( ! empty( $meta['original_image'] ) && isset( $by_base[ $meta['original_image'] ] ) ) {
+                    $meta['original_image'] = $by_base[ $meta['original_image'] ];
+                }
+                wp_update_attachment_metadata( $rid, $meta );
             }
-            update_post_meta( $id, ERDO_Converter::META, $record );
+
+            $backup = get_post_meta( $rid, '_wp_attachment_backup_sizes', true );
+            if ( is_array( $backup ) ) {
+                foreach ( $backup as $k => $s ) {
+                    if ( isset( $s['file'], $by_base[ $s['file'] ] ) ) {
+                        $backup[ $k ]['file'] = $by_base[ $s['file'] ];
+                    }
+                }
+                update_post_meta( $rid, '_wp_attachment_backup_sizes', $backup );
+            }
+
+            $record = get_post_meta( $rid, ERDO_Converter::META, true );
+            if ( is_array( $record ) ) {
+                foreach ( array( 'formats', 'larger' ) as $part ) {
+                    foreach ( (array) ( $record[ $part ] ?? array() ) as $fmt => $list ) {
+                        $renamed = array();
+                        foreach ( (array) $list as $k => $v ) {
+                            if ( 'formats' === $part ) {
+                                $renamed[ $by_base[ $k ] ?? $k ] = $v;
+                            } else {
+                                $renamed[] = $by_base[ $v ] ?? $v;
+                            }
+                        }
+                        $record[ $part ][ $fmt ] = $renamed;
+                    }
+                }
+                update_post_meta( $rid, ERDO_Converter::META, $record );
+            }
         }
 
         // guid ve başlık (başlık yalnızca eski dosya adının aynısıysa)
@@ -374,7 +378,10 @@ class ERDO_Renamer {
             update_post_meta( $id, self::LOG_META, array_slice( $log, -10 ) );
         }
 
-        ERDO_Auditor::clear_cache( $id );
+        foreach ( array_merge( array( $id ), $shared ) as $rid ) {
+            clean_post_cache( $rid );
+            ERDO_Auditor::clear_cache( $rid );
+        }
         update_option( 'erdo_library_version', (int) get_option( 'erdo_library_version', 0 ) + 1 );
 
         return array(
@@ -415,7 +422,14 @@ class ERDO_Renamer {
         $rows     = array();
         $reserved = array();
         $n        = 0;
-        foreach ( array_map( 'intval', $ids ) as $id ) {
+        $ids      = array_map( 'intval', $ids );
+        $twins    = ERDO_Usage::shared_ids( $ids );
+        $seen     = array();
+        foreach ( $ids as $id ) {
+            if ( array_intersect( $twins[ $id ] ?? array(), $seen ) ) {
+                continue; // aynı dosya listede bir kez görünür (WPML / Polylang)
+            }
+            $seen[] = $id;
             $n++;
             $name = null === $pattern ? self::suggest_stem( $id ) : self::pattern_stem( $id, $pattern, $n, $vars );
             $plan = self::plan( $id, $name, array(), $reserved );
@@ -453,7 +467,18 @@ class ERDO_Renamer {
     public static function apply_items( array $items, $batch_id ) {
         $out   = array();
         $undo  = array();
+        $known = (array) get_option( self::BATCHES_OPTION, array() );
+        $known = (array) ( $known[ $batch_id ]['items'] ?? array() );
+        $twins = ERDO_Usage::shared_ids( array_keys( $items ) );
         foreach ( $items as $id => $stem ) {
+            // Aynı dosyanın başka dildeki kaydı bu partide zaten adlandırıldı: ikinci kez taşınırsa geri alma bozulur.
+            $twin = array_intersect( $twins[ (int) $id ] ?? array(), array_keys( $undo + $known ) );
+            if ( $twin ) {
+                $file       = (string) get_attached_file( (int) $id );
+                $old        = ( $undo + $known )[ reset( $twin ) ];
+                $out[ $id ] = array( 'id' => (int) $id, 'old_stem' => $old, 'new_stem' => self::root_stem( $file ), 'files' => 0, 'refs' => 0 );
+                continue;
+            }
             $r          = self::rename( (int) $id, null === $stem || '' === $stem ? null : (string) $stem );
             $out[ $id ] = $r;
             if ( ! is_wp_error( $r ) ) {

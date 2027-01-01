@@ -136,7 +136,7 @@ class ERDO_Queue {
                 // Toplu "silme" = sıkı denetimli karantina; kullanımda olabilecekler atlanır.
                 $result = ERDO_Quarantine::quarantine( $id, true );
                 if ( is_wp_error( $result ) ) {
-                    if ( in_array( $result->get_error_code(), array( 'in_use', 'maybe_in_use', 'already' ), true ) ) {
+                    if ( in_array( $result->get_error_code(), array( 'in_use', 'maybe_in_use', 'already', 'shared' ), true ) ) {
                         $skipped++;
                     } else {
                         $errors[] = $id;

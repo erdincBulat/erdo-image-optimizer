@@ -36,6 +36,12 @@ et_test( 'picture mode: <source> offers the WebP via srcset', function () use ( 
     et_assert( $found, 'no <source type=image/webp srcset=...webp>' );
 }, 'F2' );
 
+// Without it the wrapper becomes the flex item / percentage-height parent and the
+// core Gallery block stops cropping (202x101 instead of 202x404 in Chromium).
+et_test( 'picture mode: the wrapper generates no box of its own (display:contents)', function () use ( $html ) {
+    et_assert( (bool) preg_match( '/<picture[^>]*erdo-picture[^>]*display:\s*contents/', $html ), 'picture has no display:contents' );
+} );
+
 et_test( 'picture mode: responsive srcset is preserved for every width', function () use ( $tags, $lazy_plugin ) {
     if ( $lazy_plugin ) {
         et_skip( 'another plugin lazy-loads images (srcset moved to data-srcset)' );

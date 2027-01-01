@@ -947,7 +947,7 @@ jQuery(function($) {
                 var id = queue.shift();
                 post('erdo_quarantine_unused', { id: id }).done(function(res) {
                     if ( res && res.success ) moved++;
-                    else if ( res && res.data && /in_use|maybe_in_use|already/.test(res.data.code || '') ) skipped++;
+                    else if ( res && res.data && /in_use|maybe_in_use|already|shared/.test(res.data.code || '') ) skipped++;
                     else failed++;
                 }).fail(function() { failed++; }).always(function() {
                     done++;

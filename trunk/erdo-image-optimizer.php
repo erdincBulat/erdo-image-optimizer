@@ -73,12 +73,23 @@ function erdo_activate() {
 }
 register_activation_hook( __FILE__, 'erdo_activate' );
 
-function erdo_deactivate() {
-    ERDO_WebP_Server::remove_htaccess_rules();
-    wp_clear_scheduled_hook( ERDO_Queue::HOOK );
-    wp_clear_scheduled_hook( ERDO_Usage::CRON_HOOK );
-    wp_clear_scheduled_hook( ERDO_Quarantine::PURGE_HOOK );
-    wp_unschedule_hook( ERDO_AI::CRON_HOOK );
+function erdo_deactivate( $network_wide = false ) {
+    $clean = function () {
+        ERDO_WebP_Server::remove_htaccess_rules();
+        wp_clear_scheduled_hook( ERDO_Queue::HOOK );
+        wp_clear_scheduled_hook( ERDO_Usage::CRON_HOOK );
+        wp_clear_scheduled_hook( ERDO_Quarantine::PURGE_HOOK );
+        wp_unschedule_hook( ERDO_AI::CRON_HOOK );
+    };
+    if ( ! is_multisite() || ! $network_wide ) {
+        $clean();
+        return;
+    }
+    foreach ( get_sites( array( 'fields' => 'ids', 'number' => 0 ) ) as $blog_id ) {
+        switch_to_blog( $blog_id );
+        $clean();
+        restore_current_blog();
+    }
 }
 register_deactivation_hook( __FILE__, 'erdo_deactivate' );
 

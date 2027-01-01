@@ -79,6 +79,9 @@ class ERDO_WebP_Server {
      * - img'nin srcset'indeki her aday için kardeş varsa kardeş URL'si,
      *   yoksa orijinal URL kullanılır (tarayıcı türü içerikten anlar);
      *   formatın hiç kardeşi yoksa o <source> eklenmez.
+     * - display:contents: sarmal kutu üretmez; galeri kırpması, yüzde yükseklik ve flex
+     *   kuralları img'ye eskisi gibi uygulanır. Satır içi yazılır ki "kullanılmayan CSS"
+     *   temizleyen önbellek eklentileri silemesin.
      * - Sarılan img işaretlenir: blok temalarda aynı HTML ikinci kez
      *   wp_filter_content_tags'ten geçtiğinde iç içe <picture> oluşmaz.
      */
@@ -127,7 +130,7 @@ class ERDO_WebP_Server {
         }
 
         $p->set_attribute( self::DONE_ATTR, '1' );
-        return '<picture class="erdo-picture">' . $sources . $p->get_updated_html() . '</picture>';
+        return '<picture class="erdo-picture" style="display:contents">' . $sources . $p->get_updated_html() . '</picture>';
     }
 
     private static function parse_srcset( $srcset ) {

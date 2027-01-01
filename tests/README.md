@@ -33,7 +33,7 @@ The summary groups failures by phase, so progress shows up as those groups shrin
 | `lib/fixtures.php` | Fixture library: images referenced from content, featured image, theme mods, site icon, widgets, Elementor JSON, ACF, Woo gallery, serialized meta, draft, trash and `[gallery]`. The expected usage of each image is listed in `et_expected_usage()`. Also contains `et_simulate_legacy_conversion()`, which reproduces the damage done by 2.x. |
 | `lib/adapter.php` | The **only** place that calls plugin internals. When 3.0 changes the API, update this file, not the suites. |
 | `lib/http.php` | Real HTTP checks: broken image URLs, invalid `<source src>`, lazy-loaded LCP images. |
-| `suites/` | `00-env`, `10-usage`, `20-convert`, `30-rename`, `40-delivery`, `50-seo`, `60-upload`, `70-security`, `90-perf`. |
+| `suites/` | `00-env`, `10-usage`, `20-convert`, `30-rename`, `40-delivery`, `50-seo`, `60-upload`, `70-security`, `80-uninstall` (Docker only: it wipes plugin data), `90-perf`; also `12-usage-sources`, `35-shared-files`. |
 
 ## Docker matrix (Faz 9)
 
@@ -54,6 +54,10 @@ The summary groups failures by phase, so progress shows up as those groups shrin
 .\tests\docker\upgrade.ps1                # real 2.2.2 -> 3.0 upgrade (needs the image of combo c)
 .\tests\docker\matrix.ps1 -Down
 ```
+
+`docker/dev.ps1` creates one more container you can open in a browser (http://localhost:8085, admin / password).
+
+The Studio site `erdo-test` is shared with other Erdo plugins; another session may restart it mid-run (checks then fail with HTTP 0). Prefer the containers.
 
 `40-delivery` checks the server rewrite over real HTTP there (it skips on the Studio PHP server). `upgrade.ps1` installs `tags/2.2.2`, lets it convert images the destructive 2.x way, swaps in `trunk/` and checks the rescue filter and `wp erdo migrate` (`docker/upgrade-check.php`).
 
